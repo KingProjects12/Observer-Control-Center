@@ -20,9 +20,13 @@
 
 <a id="using-observer-232"></a>
 
-![Using Observer 2.3.2. Choose a module on the start screen. The five module buttons then form a row above the workspace. Click the active module again to collapse or expand its panel. - Routers collects NAT snapshots from the Keenetic routers you specify. - Connections analyzes saved connection CSV files. Use this module to group endpoints, compare two periods and export CSV or Excel reports. - TCP prepares destinations from observations and lets you check TCP reachability from the computer running Observer. - Traffic collects traffic statistics by device. - Issues lists routers with incomplete collection. Retry opens Routers and repeats collection for the affected routers. To work with an existing report, open Connections, select the CSV files and run the analysis. A new router collection is optional. For a Windows x64 installation, choose the setup executable from the 2.3.2 release. For portable use, launch Observer.ControlCenter.exe. Both downloads have a matching SHA-256 file.](docs/media/cards/en/workspace-232.svg)
+## Quick start
 
-[Release 2.3.2 downloads](https://github.com/KingProjects12/Observer-Control-Center/releases/tag/v2.3.2)
+1. On Windows 10/11 x64, download the [latest portable EXE](https://github.com/KingProjects12/Observer-Control-Center/releases/latest/download/Observer.ControlCenter.exe) and run `Observer.ControlCenter.exe`. For an installer or SHA-256 files, open the [latest release](https://github.com/KingProjects12/Observer-Control-Center/releases/latest).
+2. Choose **Routers**, **Connections**, **TCP**, **Traffic** or **Issues** on the start screen. Use **Modules** to return to the start screen.
+3. For an existing CSV, open **Connections** and run the analysis. No new router collection is needed. To collect fresh NAT snapshots from authorized routers, start in **Routers**.
+
+See the [workspace guide](docs/WORKSPACE_GUIDE_EN.md) for exports, retries and updating.
 
 ![What is Observer? — Network visibility: Windows desktop console for authorized network administrators. Collects read-only NAT observations from managed Keenetic routers and processes existing data.; Read-only by design: No router or firewall configuration changes. Reports and original snapshots remain local.; Evidence, not assumptions: Review access using CSV/XLSX evidence, optional TCP checks and manual administrator review.](docs/media/cards/en/overview.svg)
 
@@ -33,8 +37,6 @@
 ![From connection to evidence — 01 / Collect: Capture authorized NAT observations or import an existing central-flow CSV.; 02 / Normalize: Validate IPv4 endpoints, direction and ports; deduplicate imports without overwriting originals.; 03 / Verify: Optionally check observed private TCP destinations without application payload.; 04 / Review: Export evidence, compare periods and verify service ownership before approving access rules.](docs/media/cards/en/workflow.svg)
 
 ![Local reports — Office_Connections_All_Routers.xlsx: Merged multi-router NAT report.; 07_Office_To_Connections.csv: Original office-destination observations.; 00_Router_Status.csv: Router coverage and failures.; Office_Access_Analysis.xlsx: Access analysis workbook.; Office_IP_Port.csv: Unique endpoints by protocol.; Office_Source_Rules.csv: Source-to-office relationships.; Import_Audit.csv: Import and cleanup audit.; Office_Changes.csv / Office_Source_Changes.csv: Period comparison. Retry applies to the current collector window; history uses saved CSV files.; %LOCALAPPDATA%\\KeeneticObserver\\Results\\: Local storage root.](docs/media/cards/en/reports.svg)
-
-![Quick start — Install or launch: Windows 10/11 x64; self-contained installer with shortcut and language selection, or portable EXE without installation.; 01 / Connect: Open Connect / NAT or VPN REMOTE if the authorized VPN is already connected.; 02 / Configure input: Enter managed router IPv4 addresses, one per line, credentials and office IPv4 /24. Prefer HTTPS; HTTP only on trusted authorized networks.; 03 / Collect NAT: Review each router status; retry incomplete routers as needed.; 04 / Analyze & export: Select original CSV files in Analyze access. Analyze, export, optionally check TCP or compare periods.](docs/media/cards/en/quickstart.svg)
 
 ![Release timeline — 2.1.0 / Access Analyzer: Collection, cleanup, TCP diagnostics, retry and period comparison. Milestones 2.0.17–2.0.19 were integrated here, not published separately.; 2.0.16: Multi-router NAT and combined reports.; 2.0.15: Workspace guide, UI and installer refinements.; 2.0.12: Original collector integrated into WPF.; Validation status: Release documentation records successful Windows builds and offline tests. Live validation of 2.1.0 on authorized networks is still needed. Features do not imply universal router compatibility.](docs/media/cards/en/release.svg)
 
