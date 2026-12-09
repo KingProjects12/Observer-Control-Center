@@ -1,0 +1,36 @@
+using Observer.ControlCenter.Widgets;
+
+static void Check(bool condition, string message)
+{
+    if (!condition) throw new Exception(message);
+}
+
+var first = new WidgetInstance { Kind = WidgetKind.Collection, MonitorId = "A", Size = new(2, 1) };
+var next = new WidgetInstance { Kind = WidgetKind.Routers, MonitorId = "A", Column = 1 };
+Check(!WidgetGrid.CanPlace(next, new[] { first }, 5, 4), "Overlap rejected");
+Check(WidgetGrid.CanPlace(next with { Column = 2 }, new[] { first }, 5, 4), "Adjacent allowed");
+Check(WidgetGrid.CanPlace(next with { MonitorId = "B" }, new[] { first }, 5, 4), "Independent monitors");
+Check(!WidgetGrid.CanPlace(next with { Column = 4, Size = new(2, 1) }, new[] { first }, 5, 4), "Bounds checked");
+Check(!WidgetGrid.CanPlace(next with { Size = new(4, 4) }, new[] { first }, 5, 4), "Unsupported size rejected");
+Check(!WidgetGrid.TryMove(first with { Locked = true }, 2, 1, new(2, 2), "A", new[] { first }, 5, 4, out _), "Locked move rejected");
+Check(WidgetGrid.TryMove(first, 2, 1, new(2, 2), "A", new[] { first }, 5, 4, out var moved) && moved.Id == first.Id, "Move keeps identity");
+var layout = new WidgetLayout { Widgets = new() { first with { Appearance = new() { Accent = "#aabbcc", Opacity = 999 } } }, Panels = new() { [WidgetKind.Collection] = PanelPlacement.Widget, [WidgetKind.Log] = PanelPlacement.Widget }, IslandItems = new() { [WidgetKind.Collection] = false } };
+Check(layout.EffectivePlacement(WidgetKind.Collection) == PanelPlacement.Widget, "Widget mode");
+Check(layout.EffectivePlacement(WidgetKind.Log) == PanelPlacement.Main, "Missing widget fallback");
+var path = Path.Combine(Path.GetTempPath(), "observer-widget-test-" + Guid.NewGuid().ToString("N"), "layout.json");
+try
+{
+    WidgetLayoutStore.Save(path, layout);
+    var restored = WidgetLayoutStore.Load(path);
+    Check(restored.Widgets.Count == 1 && restored.Widgets[0].Id == first.Id, "Round trip");
+    Check(restored.Widgets[0].Appearance.Accent == "#AABBCC" && restored.Widgets[0].Appearance.Opacity == 100, "Appearance normalized");
+    Check(!restored.IslandItems[WidgetKind.Collection], "Island setting restored");
+    File.WriteAllText(path, "{\"SchemaVersion\":99}");
+    Check(WidgetLayoutStore.Load(path).Widgets.Count == 0, "Unknown schema fallback");
+    try { WidgetLayoutStore.Save(path, layout); throw new Exception("Future schema overwritten"); }
+    catch (InvalidDataException) { }
+    File.WriteAllText(path, "not json");
+    Check(WidgetLayoutStore.Load(path).Widgets.Count == 0, "Corrupt layout fallback");
+}
+finally { Directory.Delete(Path.GetDirectoryName(path)!, recursive: true); }
+Console.WriteLine("PASS: widget layout, movement, independent appearance, placement fallback, persistence.");
