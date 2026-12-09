@@ -164,7 +164,8 @@ public partial class MainWindow
         foreach (var (id, button) in _moduleButtons)
             button.Margin = home ? new Thickness(0, 3, 0, 3) : new Thickness(0, 0, id == "issues" ? 0 : 6, 0);
         bool workExpanded=!home&&(_module!=""?_moduleExpanded:_tableExpanded);
-        bool logExpanded=!home&&_logExpanded;
+        ApplyWidgetPlacement();
+        bool logExpanded=!home&&_logExpanded&&LogPanel.Visibility==Visibility.Visible;
         WorkRow.Height=workExpanded?new GridLength(logExpanded?2.5:1,GridUnitType.Star):GridLength.Auto;
         ConsoleRow.Height=logExpanded?new GridLength(1,GridUnitType.Star):GridLength.Auto;
         // Keep collapsed cards at header height even when no other content is expanded.
@@ -198,6 +199,7 @@ public partial class MainWindow
     {
         var menu=new ContextMenu{PlacementTarget=(UIElement)sender,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
         void Item(string label,RoutedEventHandler handler){var item=new MenuItem{Header=label};item.Click+=handler;menu.Items.Add(item);}
+        Item(T("Desktop widgets…","Виджеты рабочего стола…"),(_,_)=>OpenWidgetEditor());
         Item(T("Themes…","Темы…"),(_,_)=>new ThemeSettingsWindow(SelectTheme,SetThemeSnow){Owner=this}.ShowDialog());
         Item(T("Change accent","Сменить акцент"),Theme_Click);
         if(AppearanceTheme.Current.Id=="classic")Item(T("Glass opacity","Прозрачность стекла"),Glass_Click);
@@ -226,7 +228,7 @@ public partial class MainWindow
         {
             _islandDetail = _lastWasCollection ? _collector.Outcome : _analyzer.LastStatus.Split(':')[0];
         }
-        _island?.SetOperation(_islandOperation, _islandDetail, busy);
+        RefreshWidgetIsland(busy);
         if(busy&&_moduleStarted==null)_moduleStarted=DateTime.Now;
         if(!busy)_moduleStarted=null;
         OperationPanel.Visibility=_module!=""&&busy?Visibility.Visible:Visibility.Collapsed;
@@ -246,6 +248,8 @@ public partial class MainWindow
             _issuesEmpty.Text=_collector.RouterCount==0?T("No NAT run yet. Start collection in Routers.","Сбор NAT ещё не запускался. Начните в разделе «Роутеры»."):T("No incomplete routers currently recorded.","Нет зафиксированных незавершённых роутеров.");
         }
         if(_retryIssues!=null)_retryIssues.IsEnabled=_collector.CanRetry&&!analyze;
+        ApplyWidgetPlacement();
+        _widgetDesktop?.Refresh();
     }
     private void ModuleStop_Click(object sender,RoutedEventArgs e){_collector?.Stop();_analyzer?.Stop();}
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)

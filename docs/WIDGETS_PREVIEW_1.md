@@ -1,0 +1,3 @@
+# Observer 2.7.0-preview.1
+
+Experimental branch only. No stable releases or self-update. Isolated registry and LocalAppData roots for preview preferences and reports. Eight widget types using existing session data, a primary-monitor grid editor, independent appearance settings, right-click sizing and layout options. Widgets are ordinary borderless non-topmost WPF windows, not Windows shell widgets. Desktop behavior, mixed DPI, additional monitors, drag and resize, settings and real network sessions require manual Windows testing. No new automatic router polling. Stable 2.6.0 remains untouched. Do not treat preview as a production release.

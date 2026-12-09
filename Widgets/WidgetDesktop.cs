@@ -1,0 +1,85 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Observer.ControlCenter.Services;
+namespace Observer.ControlCenter.Widgets;
+
+internal sealed class WidgetDesktop : IDisposable
+{
+    internal const double Cell=166, Gap=8;
+    private readonly MainWindow _main;
+    private readonly Dictionary<Guid,(Window Window,WidgetCard Card)> _windows=new();
+    private readonly string _path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter.WidgetsPreview","widgets.json");
+    internal WidgetLayout Layout {get;private set;}
+    private bool _editing;
+    internal static Rect Area=>SystemParameters.WorkArea;
+    internal static int Columns=>Math.Max(1,(int)(Area.Width/Cell));
+    internal static int Rows=>Math.Max(1,(int)(Area.Height/Cell));
+    internal WidgetDesktop(MainWindow main){_main=main;Layout=WidgetLayoutStore.Load(_path);}
+    internal static string Title(WidgetKind k)=>k switch
+    {
+        WidgetKind.Routers=>UiText.T("Routers","Роутеры"),WidgetKind.Collection=>UiText.T("Collection","Сбор NAT"),
+        WidgetKind.Connections=>UiText.T("Connections","Соединения"),WidgetKind.Tcp=>"TCP",WidgetKind.Traffic=>UiText.T("Traffic","Трафик"),
+        WidgetKind.Issues=>UiText.T("Issues","Проблемы"),WidgetKind.Log=>"CMD",_=>UiText.T("Updates","Обновления")
+    };
+    internal bool HidesMain(WidgetKind k)
+    {
+        var mode=Layout.EffectivePlacement(k);
+        return mode==PanelPlacement.Hidden||mode==PanelPlacement.Widget&&Layout.Widgets.Any(w=>w.Kind==k&&_windows.ContainsKey(w.Id));
+    }
+    internal bool HasCollectionControls=>Layout.EffectivePlacement(WidgetKind.Collection)==PanelPlacement.Widget&&Layout.Widgets.Any(w=>w.Kind==WidgetKind.Collection&&w.Size.Columns>=2&&w.Size.Rows>=2&&w.Appearance.ShowControls&&_windows.ContainsKey(w.Id));
+    internal void ShowMainLog(){Layout.Panels[WidgetKind.Log]=PanelPlacement.Both;Persist();}
+    internal void Restore()
+    {
+        if(_editing)return;
+        CloseWindows();var valid=new List<WidgetInstance>();
+        foreach(var w in Layout.Widgets)
+        {
+            var candidate=w with{MonitorId="primary"};
+            if(!WidgetGrid.CanPlace(candidate,valid,Columns,Rows))continue;
+            valid.Add(candidate);Create(candidate);
+        }
+        _main.WidgetLayoutChanged();
+    }
+    private void Create(WidgetInstance w)
+    {
+        var card=new WidgetCard(w,_main.WidgetCommand);
+        var win=new Window{WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,ShowActivated=false,Topmost=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=Area.Left+w.Column*Cell+Gap/2,Top=Area.Top+w.Row*Cell+Gap/2,Width=w.Size.Columns*Cell-Gap,Height=w.Size.Rows*Cell-Gap,Content=card};
+        var menu=new ContextMenu();
+        void Item(string text,Action action){var item=new MenuItem{Header=text};item.Click+=(_,_)=>action();menu.Items.Add(item);}
+        Item(UiText.T("Configure widget…","Настроить виджет…"),()=>Configure(w,win));
+        Item(UiText.T("Edit layout / size…","Изменить размещение / размер…"),Edit);
+        Item(UiText.T("Lock / unlock position","Закрепить / открепить"),()=>Replace(w with{Locked=!w.Locked}));
+        Item(UiText.T("Remove widget","Удалить виджет"),()=>{Layout.Widgets.RemoveAll(x=>x.Id==w.Id);Persist();Restore();});
+        var open=new MenuItem{Header=UiText.T("Open module","Открыть модуль")};open.Click+=async (_,_)=>await _main.WidgetCommand(w.Kind,"open");menu.Items.Add(open);
+        card.ContextMenu=menu;win.Closed+=(_,_)=>_windows.Remove(w.Id);
+        _windows[w.Id]=(win,card);card.Update(_main.ReadWidget(w.Kind));win.Show();
+        if(w.Appearance.Animations&&SystemParameters.ClientAreaAnimation)win.BeginAnimation(Window.OpacityProperty,new DoubleAnimation(.65,1,TimeSpan.FromMilliseconds(150)){FillBehavior=FillBehavior.Stop});
+    }
+    private void Configure(WidgetInstance w,Window owner)
+    {
+        var dialog=new WidgetOptionsWindow(w,_main.ReadWidget(w.Kind)){Owner=owner};
+        if(dialog.ShowDialog()==true)Replace(dialog.Result);
+    }
+    private void Replace(WidgetInstance w){int i=Layout.Widgets.FindIndex(x=>x.Id==w.Id);if(i>=0){Layout.Widgets[i]=w;Persist();Restore();}}
+    private void Persist()
+    {
+        try{WidgetLayoutStore.Save(_path,Layout);}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException){MessageBox.Show(UiText.T("Could not save widget layout: ","Не удалось сохранить виджеты: ")+ex.Message);}
+    }
+    internal void Edit()
+    {
+        if(_editing)return;_editing=true;
+        try
+        {
+            CloseWindows();var dialog=new WidgetEditorWindow(Layout,_main.ReadWidget);
+            if(_main.IsVisible&&_main.WindowState!=WindowState.Minimized)dialog.Owner=_main;
+            if(dialog.ShowDialog()==true){Layout=dialog.Result;Persist();}
+        }
+        finally{_editing=false;Restore();}
+    }
+    internal void Refresh(){foreach(var w in Layout.Widgets)if(_windows.TryGetValue(w.Id,out var win))win.Card.Update(_main.ReadWidget(w.Kind));}
+    private void CloseWindows(){foreach(var w in _windows.Values.ToArray())w.Window.Close();_windows.Clear();}
+    public void Dispose()=>CloseWindows();
+}

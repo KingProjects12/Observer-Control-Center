@@ -49,7 +49,7 @@ public partial class MainWindow : Window
         AddLog(UiText.T("READ-ONLY // Keenetic NAT / VPN / TOP Traffic collector. Credentials are not stored.", "READ-ONLY // Сбор NAT / VPN / TOP Traffic. Пароли не сохраняются."));
         InitializeModules();
         ShowPage("overview");
-        if (!offlineUiCheck) StartUpdateChecks();
+        if (!offlineUiCheck) { StartUpdateChecks(); InitializeWidgets(); }
         PreviewKeyDown += (_, e) => { if (e.Key == Key.F1) { e.Handled = true; Help_Click(this, new RoutedEventArgs()); } };
     }
 
@@ -410,6 +410,7 @@ public partial class MainWindow : Window
     private void Exit_Click(object sender, RoutedEventArgs e) => Close();
     protected override void OnClosed(EventArgs e)
     {
+        _widgetDesktop?.Dispose();
         _collector?.ClearSecrets();_moduleTimer.Stop();
         _updateShutdown.Cancel();
         _updateTimer.Stop();

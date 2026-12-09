@@ -90,6 +90,7 @@ public partial class MiniIslandWindow : Window
 
     public void SetUpdateAvailable(string version)
     {
+        if (!_console.WidgetIslandEnabled(Widgets.WidgetKind.Updates)) { _updateVersion=null; return; }
         _updateVersion = version;
         if (_busy) return;
         StatusText.Text = UiText.T("NEW VERSION AVAILABLE", "ДОСТУПНА НОВАЯ ВЕРСИЯ");
