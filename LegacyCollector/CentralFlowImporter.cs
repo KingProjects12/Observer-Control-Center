@@ -23,7 +23,7 @@ namespace KeeneticObserver
                 throw new InvalidDataException("Один импорт ограничен 100 МБ. Разделите существующий экспорт на части.");
             CollectionResult result = ParseFile(sourceFile, token);
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "KeeneticObserver", "Results");
+                "KeeneticObserver.WidgetsPreview", "Results");
             string folder = Path.Combine(root, "CENTRAL_FLOW_IMPORT_" +
                 DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + "_" +
                 Guid.NewGuid().ToString("N").Substring(0, 6));

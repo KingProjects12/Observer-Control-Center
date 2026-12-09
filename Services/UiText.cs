@@ -14,7 +14,7 @@ public static class UiText
         {
             try
             {
-                using var key = Registry.CurrentUser.OpenSubKey(@"Software\KingProjects12\ObserverControlCenter");
+                using var key = Registry.CurrentUser.OpenSubKey(@"Software\KingProjects12\ObserverControlCenter.WidgetsPreview");
                 language = key?.GetValue("Language") as string;
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }

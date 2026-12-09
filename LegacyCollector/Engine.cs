@@ -140,7 +140,7 @@ namespace KeeneticObserver
         {
             try
             {
-                string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KeeneticObserver");
+                string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KeeneticObserver.WidgetsPreview");
                 Directory.CreateDirectory(root);
                 File.AppendAllText(Path.Combine(root, "VPN_PROBE.log"),
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) +
@@ -411,7 +411,7 @@ namespace KeeneticObserver
             Uri initialUri = demo ? null : ParseRouterUri(routerIp, https);
             if (!demo && remoteVpnMode) RemoteVpn.RequirePrivateTarget(initialUri);
             string stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture);
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KeeneticObserver", "Results");
+            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KeeneticObserver.WidgetsPreview", "Results");
             string folder = Path.Combine(root, (demo ? "DEMO_" : (remoteVpnMode ? "VPN_Router_" : "Router_") + routerIp.Replace('.', '_').Replace(':', '_') + "_") + stamp);
             if (Directory.Exists(folder)) folder += "_" + Guid.NewGuid().ToString("N").Substring(0, 5);
             Directory.CreateDirectory(folder);

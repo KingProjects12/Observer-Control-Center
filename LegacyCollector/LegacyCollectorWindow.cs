@@ -89,6 +89,7 @@ internal sealed class LegacyCollectorPanel : UserControl
     internal string Target => _target.Text;
     internal bool CanRetry => !IsBusy && _lastBatch?.Statuses.Any(s=>s.Status!="COMPLETE")==true;
     internal Task RetryAsync()=>Run("retry");
+    internal Task StartWidgetNatAsync()=>Run("nat");
     internal void Stop()=>_running?.Cancel();
     internal void ClearSecrets(){_overrides.Clear();_password.Clear();}
     internal void SetAddress(string value){if(!IsBusy && !string.IsNullOrWhiteSpace(value))_address.Text=value;}
@@ -112,7 +113,7 @@ internal sealed class LegacyCollectorPanel : UserControl
     private string _operation="nat";
     private Window? DialogOwner=>Window.GetWindow(this);
     private string DialogTitle=>T("Observer · Network collector","Observer · Сбор данных");
-    private static string ProtocolPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter","collector-protocol.txt");
+    private static string ProtocolPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter.WidgetsPreview","collector-protocol.txt");
     private static bool LoadHttps(){try{return !File.Exists(ProtocolPath)||File.ReadAllText(ProtocolPath).Trim()!="http";}catch{return true;}}
     private void SaveProtocol(){if(_offline)return;try{Directory.CreateDirectory(Path.GetDirectoryName(ProtocolPath)!);File.WriteAllText(ProtocolPath,_https.IsChecked==true?"https":"http");}catch(IOException){}catch(UnauthorizedAccessException){}}
     internal void SetMode(string operation,bool? vpn=null)
@@ -302,7 +303,7 @@ internal sealed class LegacyCollectorPanel : UserControl
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException){_previewHint.Text=T("Preview unavailable: ","Предпросмотр недоступен: ")+ex.Message;}
     }
     private sealed record View(string File, string Label);
-    private static string TargetPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ObserverControlCenter", "collector-target.txt");
+    private static string TargetPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ObserverControlCenter.WidgetsPreview", "collector-target.txt");
     private static string LoadTarget() { try { return File.Exists(TargetPath) ? File.ReadAllText(TargetPath).Trim() : ""; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; } }
     private static void SaveTarget(string value) { try { Directory.CreateDirectory(Path.GetDirectoryName(TargetPath)!); File.WriteAllText(TargetPath, value); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
     private void Open(string? path)
