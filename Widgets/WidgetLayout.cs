@@ -1,0 +1,160 @@
+using System.Text.Json;
+
+namespace Observer.ControlCenter.Widgets;
+
+public enum WidgetKind { Routers, Collection, Connections, Tcp, Traffic, Issues, Log, Updates }
+public enum PanelPlacement { Main, Widget, Both, Hidden }
+
+public readonly record struct WidgetSize(int Columns, int Rows)
+{
+    public bool IsSupported => (Columns, Rows) is
+        (1, 1) or (2, 1) or (1, 2) or (2, 2) or (3, 2) or (2, 3);
+}
+
+public sealed record WidgetAppearance
+{
+    public string? Title { get; init; }
+    public string? ThemeId { get; init; }
+    public string? Accent { get; init; }
+    public string? Background { get; init; }
+    public string? FontFamily { get; init; }
+    public int TextScale { get; init; } = 100;
+    public int Opacity { get; init; } = 85;
+    public int CornerRadius { get; init; } = 24;
+    public bool Glow { get; init; }
+    public bool Animations { get; init; } = true;
+    public bool ShowTitle { get; init; } = true;
+    public bool ShowControls { get; init; } = true;
+
+    public WidgetAppearance Normalize() => this with
+    {
+        Title = Clean(Title, 80), ThemeId = Clean(ThemeId, 64),
+        FontFamily = Clean(FontFamily, 80),
+        Accent = NormalizeColor(Accent), Background = NormalizeColor(Background),
+        TextScale = Math.Clamp(TextScale, 75, 150),
+        Opacity = Math.Clamp(Opacity, 15, 100),
+        CornerRadius = Math.Clamp(CornerRadius, 0, 36)
+    };
+
+    private static string? Clean(string? value, int max) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim()[..Math.Min(value.Trim().Length, max)];
+
+    private static string? NormalizeColor(string? value) =>
+        value is { Length: 7 } && value[0] == '#' && value.Skip(1).All(Uri.IsHexDigit)
+            ? value.ToUpperInvariant() : null;
+}
+
+public sealed record WidgetInstance
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public WidgetKind Kind { get; init; }
+    public string MonitorId { get; init; } = "";
+    public int Column { get; init; }
+    public int Row { get; init; }
+    public WidgetSize Size { get; init; } = new(1, 1);
+    public bool Locked { get; init; }
+    public WidgetAppearance Appearance { get; init; } = new();
+}
+
+public sealed record WidgetLayout
+{
+    public const int CurrentVersion = 1;
+    public int SchemaVersion { get; init; } = CurrentVersion;
+    public List<WidgetInstance> Widgets { get; init; } = new();
+    public Dictionary<WidgetKind, PanelPlacement> Panels { get; init; } = new();
+    public Dictionary<WidgetKind, bool> IslandItems { get; init; } = new();
+
+    // A missing widget must not remove the only access to its module.
+    public PanelPlacement EffectivePlacement(WidgetKind kind)
+    {
+        var requested = Panels.GetValueOrDefault(kind, PanelPlacement.Main);
+        if (!Enum.IsDefined(requested)) return PanelPlacement.Main;
+        return requested == PanelPlacement.Widget && !Widgets.Any(w => w.Kind == kind)
+            ? PanelPlacement.Main : requested;
+    }
+}
+
+public static class WidgetGrid
+{
+    public static bool CanPlace(WidgetInstance candidate, IEnumerable<WidgetInstance> existing,
+        int columns, int rows)
+    {
+        if (string.IsNullOrWhiteSpace(candidate.MonitorId) || candidate.Id == Guid.Empty ||
+            !Enum.IsDefined(candidate.Kind) || !candidate.Size.IsSupported ||
+            columns <= 0 || rows <= 0 || candidate.Column < 0 || candidate.Row < 0 ||
+            candidate.Column > columns - candidate.Size.Columns ||
+            candidate.Row > rows - candidate.Size.Rows) return false;
+
+        return !existing.Any(w => w.Id != candidate.Id && w.MonitorId == candidate.MonitorId &&
+            (long)candidate.Column < (long)w.Column + w.Size.Columns &&
+            (long)candidate.Column + candidate.Size.Columns > w.Column &&
+            (long)candidate.Row < (long)w.Row + w.Size.Rows &&
+            (long)candidate.Row + candidate.Size.Rows > w.Row);
+    }
+
+    public static bool TryMove(WidgetInstance current, int column, int row, WidgetSize size,
+        string monitorId, IEnumerable<WidgetInstance> existing, int columns, int rows,
+        out WidgetInstance result)
+    {
+        result = current;
+        if (current.Locked) return false;
+        var proposed = current with { Column = column, Row = row, Size = size, MonitorId = monitorId };
+        if (!CanPlace(proposed, existing, columns, rows)) return false;
+        result = proposed;
+        return true;
+    }
+}
+
+public static class WidgetLayoutStore
+{
+    // Separate file from credentials and reports. Unknown schemas are not overwritten.
+    public static WidgetLayout Load(string path)
+    {
+        try
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length > 1024 * 1024) return new();
+            var data = JsonSerializer.Deserialize<WidgetLayout>(File.ReadAllText(path));
+            if (data is null || data.SchemaVersion != WidgetLayout.CurrentVersion) return new();
+            var widgets = new List<WidgetInstance>();
+            var ids = new HashSet<Guid>();
+            foreach (var w in data.Widgets ?? new())
+            {
+                if (w is null || !WidgetGrid.CanPlace(w, widgets, int.MaxValue, int.MaxValue) ||
+                    !ids.Add(w.Id)) continue;
+                widgets.Add(w with { Appearance = (w.Appearance ?? new()).Normalize() });
+                if (widgets.Count >= 128) break;
+            }
+            return data with
+            {
+                Widgets = widgets,
+                Panels = (data.Panels ?? new()).Where(p => Enum.IsDefined(p.Key) && Enum.IsDefined(p.Value))
+                    .ToDictionary(p => p.Key, p => p.Value),
+                IslandItems = (data.IslandItems ?? new()).Where(p => Enum.IsDefined(p.Key))
+                    .ToDictionary(p => p.Key, p => p.Value)
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
+            or System.Security.SecurityException or NotSupportedException) { return new(); }
+    }
+
+    public static void Save(string path, WidgetLayout layout)
+    {
+        if (layout.SchemaVersion != WidgetLayout.CurrentVersion) throw new InvalidDataException("Unsupported widget layout schema.");
+        if (File.Exists(path))
+        {
+            using var existing = JsonDocument.Parse(File.ReadAllText(path));
+            if (existing.RootElement.TryGetProperty(nameof(WidgetLayout.SchemaVersion), out var v) &&
+                (!v.TryGetInt32(out var version) || version != WidgetLayout.CurrentVersion))
+                throw new InvalidDataException("Existing widget layout schema is unsupported.");
+        }
+        var fullPath = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        var temp = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, JsonSerializer.Serialize(layout, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temp, fullPath, overwrite: true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+}
