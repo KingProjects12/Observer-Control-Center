@@ -142,10 +142,21 @@ public static class WidgetLayoutStore
         if (layout.SchemaVersion != WidgetLayout.CurrentVersion) throw new InvalidDataException("Unsupported widget layout schema.");
         if (File.Exists(path))
         {
-            using var existing = JsonDocument.Parse(File.ReadAllText(path));
-            if (existing.RootElement.TryGetProperty(nameof(WidgetLayout.SchemaVersion), out var v) &&
-                (!v.TryGetInt32(out var version) || version != WidgetLayout.CurrentVersion))
-                throw new InvalidDataException("Existing widget layout schema is unsupported.");
+            try
+            {
+                using var existing = JsonDocument.Parse(File.ReadAllText(path));
+                if (existing.RootElement.ValueKind != JsonValueKind.Object)
+                    throw new JsonException("Expected a widget layout object.");
+                if (existing.RootElement.TryGetProperty(nameof(WidgetLayout.SchemaVersion), out var v) &&
+                    (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out var version) ||
+                     version != WidgetLayout.CurrentVersion))
+                    throw new InvalidDataException("Existing widget layout schema is unsupported.");
+            }
+            catch (JsonException)
+            {
+                // Preserve malformed settings before replacing them with a working layout.
+                File.Copy(path, path + "." + Guid.NewGuid().ToString("N") + ".corrupt");
+            }
         }
         var fullPath = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
