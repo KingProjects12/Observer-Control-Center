@@ -31,6 +31,9 @@ try
     catch (InvalidDataException) { }
     File.WriteAllText(path, "not json");
     Check(WidgetLayoutStore.Load(path).Widgets.Count == 0, "Corrupt layout fallback");
+    WidgetLayoutStore.Save(path, layout);
+    Check(WidgetLayoutStore.Load(path).Widgets.Count == 1, "Corrupt layout can recover");
+    Check(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.corrupt").Length == 1, "Corrupt file preserved");
 }
 finally { Directory.Delete(Path.GetDirectoryName(path)!, recursive: true); }
 Console.WriteLine("PASS: widget layout, movement, independent appearance, placement fallback, persistence.");
