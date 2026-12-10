@@ -18,6 +18,8 @@
 
 </div>
 
+**Widgets test branch · 2.7.0-preview.2.** [Windows build and Portable EXE](https://github.com/KingProjects12/Observer-Control-Center/actions/runs/48482831791) · [Desktop placement instructions](docs/WIDGETS_PREVIEW_2.md).
+
 <a id="using-observer-232"></a>
 
 ## Quick start

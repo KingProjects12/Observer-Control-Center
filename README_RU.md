@@ -18,6 +18,8 @@
 
 </div>
 
+**Тестовая ветка виджетов · 2.7.0-preview.2.** [Сборка Windows с Portable EXE](https://github.com/KingProjects12/Observer-Control-Center/actions/runs/48482831791) · [Проверка перетаскивания](docs/WIDGETS_PREVIEW_2.md).
+
 <a id="как-работать-в-observer-232"></a>
 
 ## Быстрый старт
