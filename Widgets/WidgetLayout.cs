@@ -92,6 +92,29 @@ public static class WidgetGrid
             (long)candidate.Row + candidate.Size.Rows > w.Row);
     }
 
+    // Search by distance to the unsnapped top-left corner. Row order breaks ties consistently.
+    public static WidgetInstance? NearestFree(WidgetInstance current, double x, double y,
+        IEnumerable<WidgetInstance> existing, int columns, int rows)
+    {
+        if (current.Locked || !double.IsFinite(x) || !double.IsFinite(y)) return null;
+        var neighbors = existing.ToArray();
+        double best = double.PositiveInfinity;
+        WidgetInstance? target = null;
+        for (int row = 0; row <= rows - current.Size.Rows; row++)
+        {
+            for (int col = 0; col <= columns - current.Size.Columns; col++)
+            {
+                double dx = col - x, dy = row - y;
+                double distance = dx * dx + dy * dy;
+                if (distance >= best || !TryMove(current, col, row, current.Size, current.MonitorId,
+                    neighbors, columns, rows, out var candidate)) continue;
+                target = candidate;
+                best = distance;
+            }
+        }
+        return target;
+    }
+
     public static bool TryMove(WidgetInstance current, int column, int row, WidgetSize size,
         string monitorId, IEnumerable<WidgetInstance> existing, int columns, int rows,
         out WidgetInstance result)

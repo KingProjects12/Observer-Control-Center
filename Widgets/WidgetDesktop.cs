@@ -53,6 +53,21 @@ internal sealed class WidgetDesktop : IDisposable
         Item(UiText.T("Lock / unlock position","Закрепить / открепить"),()=>Replace(w with{Locked=!w.Locked}));
         Item(UiText.T("Remove widget","Удалить виджет"),()=>{Layout.Widgets.RemoveAll(x=>x.Id==w.Id);Persist();Restore();});
         var open=new MenuItem{Header=UiText.T("Open module","Открыть модуль")};open.Click+=async (_,_)=>await _main.WidgetCommand(w.Kind,"open");menu.Items.Add(open);
+        card.Focusable = true;
+        _ = new DesktopPlacement(win, card, () => w,
+            () => Layout.Widgets.Select(item => item with { MonitorId = "primary" }),
+            next =>
+            {
+                var index = Layout.Widgets.FindIndex(item => item.Id == w.Id);
+                if (index < 0 || Layout.Widgets[index].Locked) return;
+                var updated = Layout with { Widgets = Layout.Widgets.ToList() };
+                updated.Widgets[index] = next;
+                if (!Persist(updated)) return;
+                Layout = updated;
+                w = next;
+                win.Left = Area.Left + next.Column * Cell + Gap / 2;
+                win.Top = Area.Top + next.Row * Cell + Gap / 2;
+            });
         card.ContextMenu=menu;win.Closed+=(_,_)=>_windows.Remove(w.Id);
         _windows[w.Id]=(win,card);card.Update(_main.ReadWidget(w.Kind));win.Show();
         if(w.Appearance.Animations&&SystemParameters.ClientAreaAnimation)win.BeginAnimation(Window.OpacityProperty,new DoubleAnimation(.65,1,TimeSpan.FromMilliseconds(150)){FillBehavior=FillBehavior.Stop});
@@ -63,10 +78,10 @@ internal sealed class WidgetDesktop : IDisposable
         if(dialog.ShowDialog()==true)Replace(dialog.Result);
     }
     private void Replace(WidgetInstance w){int i=Layout.Widgets.FindIndex(x=>x.Id==w.Id);if(i>=0){Layout.Widgets[i]=w;Persist();Restore();}}
-    private void Persist()
+    private bool Persist(WidgetLayout? updated = null)
     {
-        try{WidgetLayoutStore.Save(_path,Layout);}
-        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException){MessageBox.Show(UiText.T("Could not save widget layout: ","Не удалось сохранить виджеты: ")+ex.Message);}
+        try{WidgetLayoutStore.Save(_path,updated ?? Layout); return true;}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException){MessageBox.Show(UiText.T("Could not save widget layout: ","Не удалось сохранить виджеты: ")+ex.Message); return false;}
     }
     internal void Edit()
     {

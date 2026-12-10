@@ -25,6 +25,20 @@ try
     Check(restored.Widgets.Count == 1 && restored.Widgets[0].Id == first.Id, "Round trip");
     Check(restored.Widgets[0].Appearance.Accent == "#AABBCC" && restored.Widgets[0].Appearance.Opacity == 100, "Appearance normalized");
     Check(!restored.IslandItems[WidgetKind.Collection], "Island setting restored");
+    var neighbor = next with { Column = 2, Row = 1 };
+    var original = restored.Widgets.Single();
+    var occupied = new[] { original, neighbor };
+    var snapped = WidgetGrid.NearestFree(original, 40, 30, occupied, 5, 4);
+    Check(snapped == (original with { Column = 3, Row = 3 }), "Snap fits full footprint at edge");
+    var adjacent = WidgetGrid.NearestFree(original, 2, 1, occupied, 5, 4);
+    Check(adjacent != null && WidgetGrid.CanPlace(adjacent, occupied, 5, 4) &&
+        adjacent != original, "Nearest free footprint around neighbor");
+    Check(WidgetGrid.NearestFree(original with { Locked = true }, 3, 3, occupied, 5, 4) == null, "Locked drag");
+    Check(WidgetGrid.NearestFree(original, 0, 0, occupied, 1, 1) == null, "No fitting footprint");
+    WidgetLayoutStore.Save(path, restored with { Widgets = new() { snapped!, neighbor } });
+    var afterRestart = WidgetLayoutStore.Load(path);
+    Check(afterRestart.Widgets.SequenceEqual(new[] { snapped!, neighbor }) &&
+        !afterRestart.IslandItems[WidgetKind.Collection], "Committed drag restores coordinates, identity and settings");
     File.WriteAllText(path, "{\"SchemaVersion\":99}");
     Check(WidgetLayoutStore.Load(path).Widgets.Count == 0, "Unknown schema fallback");
     try { WidgetLayoutStore.Save(path, layout); throw new Exception("Future schema overwritten"); }
