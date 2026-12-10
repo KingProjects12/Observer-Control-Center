@@ -7,6 +7,7 @@
    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
  </PropertyGroup>
  <ItemGroup>
+   <Compile Include="../LegacyCollector/NetworkFilters.cs" Link="NetworkFilters.cs" />
    <Compile Include="Program.cs" />
    <Compile Include="../Services/ReleaseVersion.cs" Link="ReleaseVersion.cs" />
    <Compile Include="../Services/UpdateSettingsStore.cs" Link="UpdateSettingsStore.cs" />

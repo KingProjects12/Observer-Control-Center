@@ -60,7 +60,7 @@ public partial class MainWindow
             b.Content=row;b.Click+=(_,_)=>{if(_module==id)ToggleModule();else ShowModule(id);};ModuleTiles.Children.Add(b);_moduleButtons.Add(id,b);_moduleTitles[id]=T(en,ru);
         }
         SessionTitle.Text=T("Session results","Результаты сессии");SessionHint.Text=T("Actual observations","Фактические наблюдения");
-        var metrics=new[]{("routers",T("Routers","Роутеров")),("connections",T("Office observations","Наблюдений в офис")),("tcp",T("Reachable TCP","Доступных TCP")),("issues",T("Failed / partial","Ошибки / частично"))};
+        var metrics=new[]{("routers",T("Routers","Роутеров")),("connections",T("Selected observations","Отобрано наблюдений")),("tcp",T("Reachable TCP","Доступных TCP")),("issues",T("Failed / partial","Ошибки / частично"))};
         for(int i=0;i<metrics.Length;i++)
         {
             var (id,label)=metrics[i];var panel=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
@@ -86,7 +86,7 @@ public partial class MainWindow
         _retryIssues.Click+=async (_,_)=>{ShowModule("routers");await _collector.RetryAsync();};issuesHeader.Children.Add(_retryIssues);
         var issueTable=new Grid();_issuesPanel.Children.Add(issueTable);
         _issuesGrid=new DataGrid{AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,FontSize=14,RowHeight=36,ColumnHeaderHeight=36};
-        foreach(var (key,label) in new[]{("Router",T("Router","Роутер")),("Kind",T("Category","Категория")),("Status",T("Status / reason","Статус / причина")),("Samples",T("Snapshots","Снимки")),("Office",T("Office rows","Строк в офис"))})
+        foreach(var (key,label) in new[]{("Router",T("Router","Роутер")),("Kind",T("Category","Категория")),("Status",T("Status / reason","Статус / причина")),("Samples",T("Snapshots","Снимки")),("Office",T("Selected rows","Отобрано строк"))})
         {
             var col=new DataGridTextColumn{Header=label,Binding=new System.Windows.Data.Binding(key),Width=new DataGridLength(key=="Status"?2:1,DataGridLengthUnitType.Star)};
             if(key=="Status"){var style=new Style(typeof(TextBlock));style.Setters.Add(new Setter(TextBlock.ForegroundProperty,new System.Windows.Data.Binding(key){Converter=new StatusBrushConverter()}));col.ElementStyle=style;}

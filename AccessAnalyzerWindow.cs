@@ -12,7 +12,8 @@ namespace Observer.ControlCenter;
 
 internal sealed class AccessAnalyzerPanel : UserControl
 {
-    private readonly TextBox _target,_files,_filter;
+    private readonly TextBox _files,_filter;
+    private readonly NetworkFilterEditor _target;
     private readonly TextBlock _summary,_status;
     private TextBlock? _modeTitle,_modeDescription,_empty;
     private Expander? _filesExpander,_toolsExpander,_resultsExpander;
@@ -34,11 +35,13 @@ internal sealed class AccessAnalyzerPanel : UserControl
     internal bool IsBusy=>_running!=null;
     internal int? OpenTcp=>_analysis==null||!_analysis.Endpoints.Any(r=>r.CheckedAt.Length>0&&r.Protocol=="TCP")?null:_analysis.Endpoints.Count(r=>r.TcpStatus=="TCP OPEN");
     internal void Stop()=>_running?.Cancel();
-    internal void SetInput(string path,string target)
+    internal void SetInput(string path,string? target = null)
     {
         if(IsBusy||!File.Exists(path))return;
+        path = FullReport(path);
+        target ??= _target.Text;
         if(_paths.Count==1&&string.Equals(_paths[0],path,StringComparison.OrdinalIgnoreCase)&&_target.Text==target)return;
-        _paths.Clear();_paths.Add(path);_target.Text=target;ShowPaths();SetBusy(false);
+        ResetAnalysis();_paths.Clear();_paths.Add(path);_target.Text=target;ShowPaths();SetBusy(false);
         Status(T("READY: current NAT CSV loaded.","READY: текущий CSV NAT загружен."));
     }
     private int _connectionsView;
@@ -55,7 +58,7 @@ internal sealed class AccessAnalyzerPanel : UserControl
         }
         _tcpMode=tcp;
         if(_modeTitle!=null)_modeTitle.Text=tcp?T("TCP availability","Доступность TCP"):T("Observed connections","Наблюдаемые соединения");
-        if(_modeDescription!=null)_modeDescription.Text=tcp?T("Check only authorized observed TCP destinations; UDP is observation only.","Проверка только разрешённых наблюдаемых TCP-назначений. UDP — только наблюдения."):T("Analyze collected NAT CSVs and compare observations between periods.","Анализируйте собранные CSV NAT и сравнивайте наблюдения за периоды.");
+        if(_modeDescription!=null)_modeDescription.Text=tcp?T("Check only authorized observed TCP destinations; UDP is observation only.","Проверка только разрешённых наблюдаемых TCP-назначений. UDP — только наблюдения."):T("With filters, shows incoming connections from outside the selected networks. Leave blank for all directions.","С фильтрами видны входящие соединения извне выбранных сетей. Пустое поле показывает все направления.");
         _compare.Visibility=tcp?Visibility.Collapsed:Visibility.Visible;_check.Visibility=tcp||!_embedded?Visibility.Visible:Visibility.Collapsed;
         _view.Visibility=tcp?Visibility.Collapsed:Visibility.Visible;
         if(changed&&_filesExpander!=null)_filesExpander.IsExpanded=tcp?_tcpFilesExpanded:_connectionsFilesExpanded;
@@ -77,8 +80,8 @@ internal sealed class AccessAnalyzerPanel : UserControl
         _modeTitle=new TextBlock{FontSize=20,FontWeight=FontWeights.SemiBold};top.Children.Add(_modeTitle);
         _modeDescription=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,12),FontSize=13};_modeDescription.SetResourceReference(TextBlock.ForegroundProperty,"TextSecondary");top.Children.Add(_modeDescription);
         var bar=new WrapPanel{Margin=new Thickness(0,0,0,5)};top.Children.Add(bar);
-        bar.Children.Add(new TextBlock{Text=T("Office /24","Сеть офиса /24"),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)});
-        _target=new TextBox{Width=180,Text=target??LoadTarget(),Margin=new Thickness(0,0,8,0)};bar.Children.Add(_target);
+        _target = new NetworkFilterEditor(NetworkFilterEditor.AnalysisPath, target);
+        top.Children.Insert(top.Children.IndexOf(bar), _target);
         Button Add(string text,RoutedEventHandler click,bool accent=false)
         {
             var b=new Button{Content=text,Style=(Style)FindResource(accent?"AccentButton":"FlatButton"),Margin=new Thickness(0,0,8,6)};b.Click+=click;bar.Children.Add(b);return b;
@@ -95,7 +98,7 @@ internal sealed class AccessAnalyzerPanel : UserControl
         _summary=new TextBlock{Foreground = (Brush)FindResource("DialogAccent"),TextWrapping=TextWrapping.Wrap,FontSize=14,Margin=new Thickness(0,3,0,5)};top.Children.Add(_summary);
         _status=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,5)};top.Children.Add(_status);
         var controls=new DockPanel{Margin=new Thickness(0,4,0,6)};top.Children.Add(controls);
-        _view=new ComboBox{Width=205,ItemsSource=new[]{T("Office endpoints","IP / порт / протокол"),T("Source rules","Источники → офис"),T("Import audit","Аудит импорта"),T("Endpoint changes","Изменения назначений"),T("Source changes","Изменения источников")},SelectedIndex=0,Margin=new Thickness(0,0,8,0)};DockPanel.SetDock(_view,Dock.Left);controls.Children.Add(_view);
+        _view=new ComboBox{Width=205,ItemsSource=new[]{T("Endpoints","IP / порт / протокол"),T("Source rules","Источники → назначения"),T("Import audit","Аудит импорта"),T("Endpoint changes","Изменения назначений"),T("Source changes","Изменения источников")},SelectedIndex=0,Margin=new Thickness(0,0,8,0)};DockPanel.SetDock(_view,Dock.Left);controls.Children.Add(_view);
         _filter=new TextBox{ToolTip=T("Search all displayed columns","Поиск по всем столбцам"),Margin=new Thickness(0,0,0,0)};controls.Children.Add(_filter);
         _grid=new DataGrid{IsReadOnly=true,AutoGenerateColumns=true,CanUserAddRows=false,SelectionMode=DataGridSelectionMode.Extended,FontSize=14,RowHeight=36,ColumnHeaderHeight=36};
         _grid.AutoGeneratingColumn+=(_,e)=>{
@@ -159,23 +162,39 @@ internal sealed class AccessAnalyzerPanel : UserControl
         _view.SelectionChanged+=(_,_)=>RefreshGrid();var filterDelay = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
         filterDelay.Tick += (_,_) => { filterDelay.Stop(); RefreshFilter(); };
         _filter.TextChanged += (_,_) => { filterDelay.Stop(); filterDelay.Start(); };
-        if(initialFile!=null&&File.Exists(initialFile))_paths.Add(initialFile);
+        _target.Input.TextChanged += (_, _) => { ResetAnalysis(); SetBusy(false); };
+        if(initialFile!=null&&File.Exists(initialFile))_paths.Add(FullReport(initialFile));
         ShowPaths();SetBusy(false);
         Status(T("Select original NAT CSV files or compare two periods. TCP checks are optional and require authorized access.","Выберите исходные CSV NAT или сравните два периода. Проверка TCP — отдельно, только при разрешённом доступе."));PanelPalette.Bind(this);SetTcpMode(false);
     }
-    private static string LoadTarget(){try{var p=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter.WidgetsPreview","collector-target.txt");return File.Exists(p)?File.ReadAllText(p).Trim():"";}catch{return "";}}
+    private static string FullReport(string selected)
+    {
+        if (!string.Equals(Path.GetFileName(selected), "07_Office_To_Connections.csv", StringComparison.OrdinalIgnoreCase)) return selected;
+        string all = Path.Combine(Path.GetDirectoryName(selected) ?? "", "01_All_Connections.csv");
+        return File.Exists(all) ? all : selected;
+    }
+
+    private void ResetAnalysis()
+    {
+        _analysis = null;
+        _output = null;
+        RefreshGrid();
+    }
     private string[]? SelectFiles(string title)
     {
         var d=new OpenFileDialog{Title=title,Filter="CSV (*.csv)|*.csv",Multiselect=true,CheckFileExists=true,InitialDirectory=Directory.Exists(ReportLocator.ResultsRoot)?ReportLocator.ResultsRoot:Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
         return (DialogOwner is Window owner?d.ShowDialog(owner):d.ShowDialog())==true?d.FileNames:null;
     }
-    private void Pick(){var selected=SelectFiles(T("Choose original NAT CSV files","Выберите исходные CSV NAT"));if(selected==null)return;_paths.Clear();_paths.AddRange(selected);ShowPaths();SetBusy(false);}
+    private void Pick(){var selected=SelectFiles(T("Choose original NAT CSV files","Выберите исходные CSV NAT"));if(selected==null)return;ResetAnalysis();_paths.Clear();_paths.AddRange(selected);ShowPaths();SetBusy(false);}
     private void ShowPaths(){_files.Text=string.Join(Environment.NewLine,_paths);if(_filesExpander!=null)_filesExpander.Header=T("Input reports: ","Исходные отчёты: ")+_paths.Count;}
     private void Status(string message){_status.Text=message;_status.Foreground=new ConsoleEntry(message,ConsoleEntry.Classify(message)).Color;LogLine?.Invoke(message);StateChanged?.Invoke();}
     private void SetBusy(bool busy)
     {
         _pick.IsEnabled=_compare.IsEnabled=_target.IsEnabled=!busy;
-        _analyze.IsEnabled=!busy&&_paths.Count>0;_check.IsEnabled=_export.IsEnabled=!busy&&_analysis!=null;
+        _analyze.IsEnabled=!busy&&_paths.Count>0;_export.IsEnabled=!busy&&_analysis!=null;
+        _check.IsEnabled=!busy && _analysis!=null && NetworkFilters.Parse(_analysis.Target).SupportsTcpCheck;
+        _check.ToolTip=T("Prepare observed endpoints for one private /24–/32 network.", "Подготовьте наблюдаемые назначения для одной частной сети /24–/32.");
+        ToolTipService.SetShowOnDisabled(_check, true);
         _open.IsEnabled=!busy&&_output!=null&&Directory.Exists(_output);_stop.IsEnabled=busy;StateChanged?.Invoke();
     }
     private async Task Analyze(bool compare)
@@ -186,7 +205,7 @@ internal sealed class AccessAnalyzerPanel : UserControl
         {
             earlier=SelectFiles(T("Choose EARLIER period CSV(s)","Выберите CSV РАННЕГО периода"));if(earlier==null)return;
             later=SelectFiles(T("Choose LATER period CSV(s)","Выберите CSV ПОЗДНЕГО периода"));if(later==null)return;
-            _paths.Clear();_paths.AddRange(earlier.Concat(later).Distinct(StringComparer.OrdinalIgnoreCase));ShowPaths();
+            ResetAnalysis();_paths.Clear();_paths.AddRange(earlier.Concat(later).Distinct(StringComparer.OrdinalIgnoreCase));ShowPaths();
         }
         if(_paths.Count==0)return;
         string target=_target.Text;var files=_paths.ToArray();

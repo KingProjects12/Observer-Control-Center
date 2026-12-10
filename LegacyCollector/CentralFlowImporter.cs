@@ -39,12 +39,12 @@ namespace KeeneticObserver
                 "SOURCE=CENTRAL_FLOW_CSV; original filename=" + result.ImportedFile + Environment.NewLine +
                 "No Keenetic API called; offline import of existing authorized data." + Environment.NewLine +
                 "Rows imported=" + result.All.Count + "; skipped=" + result.SkippedRecords +
-                "; TO OFFICE=" + result.Target.Count + Environment.NewLine +
+                "; SELECTED=" + result.Target.Count + Environment.NewLine +
                 "The actual CSV provenance and time basis must be verified by the operator." + Environment.NewLine,
                 new UTF8Encoding(true));
             token.ThrowIfCancellationRequested();
             Engine.SaveReport(result, CancellationToken.None);
-            report("CENTRAL IMPORT // импортировано " + result.All.Count + " записей; TO_OFFICE=" + result.Target.Count +
+            report("CENTRAL IMPORT // импортировано " + result.All.Count + " записей; SELECTED=" + result.Target.Count +
                 "; skipped=" + result.SkippedRecords + "; источник=внешний CSV; роутеры не опрашивались.");
             report("REPORT // " + result.Excel);
             return result;
@@ -104,14 +104,14 @@ namespace KeeneticObserver
                         Timestamp = Val(row, timeIndex).Trim(), Sample = "IMPORT", Router = site,
                         SourceName = Val(row, nameIndex).Trim(), SourceIP = src, SourcePort = sport,
                         DestinationIP = dst, DestinationPort = dport, Protocol = protocol,
-                        TargetMatch = Engine.TargetIP(dst) ? "YES" : "NO", EvidenceSource = "CENTRAL_FLOW_CSV",
+                        TargetMatch = Engine.DestinationMatch(dst), EvidenceSource = "CENTRAL_FLOW_CSV",
                         Note = textFromSource.Length == 0 ? "EXTERNAL_CSV_UNVERIFIED" :
                             "EXTERNAL_CSV_UNVERIFIED / Service as reported: " + textFromSource
                     };
                     entry.OfficeFields = Engine.OfficeEvidenceFields(entry);
                     entry.OfficeDirection = Engine.OfficeDirectionFor(entry);
                     result.All.Add(entry);
-                    if (entry.TargetMatch == "YES") result.Target.Add(entry);
+                    if (entry.TargetMatch != "NO") result.Target.Add(entry);
                     if (entry.OfficeFields.Length > 0) result.OfficeRelated.Add(entry);
                 }
             }

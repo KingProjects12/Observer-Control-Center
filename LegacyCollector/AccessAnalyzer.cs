@@ -68,13 +68,6 @@ internal static class AccessAnalyzer
     }
     private static string V(Dictionary<string,string> row,string field)=>row.TryGetValue(field,out var v)?v.Trim():"";
     private static bool IPv4(string s,out IPAddress ip)=>IPAddress.TryParse(s,out ip!) && ip.AddressFamily==AddressFamily.InterNetwork && ip.ToString()==s;
-    private static byte[] Network(string target)
-    {
-        var p=target.Trim().Split('/');
-        if(p.Length!=2 || p[1]!="24" || !IPv4(p[0],out var ip) || ip.GetAddressBytes()[3]!=0) throw new ArgumentException("Enter a canonical IPv4 /24.");
-        return ip.GetAddressBytes();
-    }
-    private static bool InNetwork(string s,byte[] network)=>IPv4(s,out var ip)&&ip.GetAddressBytes().Take(3).SequenceEqual(network.Take(3));
     private static string Hint(string proto,int port)=> (proto,port) switch
     {
         ("UDP",53) or ("TCP",53)=>"DNS (possible)",
@@ -91,8 +84,8 @@ internal static class AccessAnalyzer
     private static string Count(int n)=>n.ToString(CultureInfo.InvariantCulture);
     internal static AccessAnalysis Analyze(IEnumerable<string> files,string target,CancellationToken token)
     {
-        var network=Network(target);
-        var result=new AccessAnalysis { Target=target.Trim() };
+        var filters=NetworkFilters.Parse(target);
+        var result=new AccessAnalysis { Target=filters.Text };
         var hashes=new HashSet<string>(StringComparer.Ordinal);
         var identities=new HashSet<string>(StringComparer.Ordinal);
         var accepted=new List<Dictionary<string,string>>();
@@ -120,7 +113,7 @@ internal static class AccessAnalyzer
                     string source=V(row,"SourceIP"),dest=V(row,"DestinationIP"),proto=V(row,"Protocol").ToUpperInvariant();
                     if(!IPv4(source,out _)||!IPv4(dest,out _)||V(row,"Router").Length==0||V(row,"Timestamp").Length==0){invalid++;continue;}
                     // Original endpoints only: reject reverse-only, office-internal, translated-only and outside-subnet rows.
-                    if(!InNetwork(dest,network)||InNetwork(source,network)){outside++;continue;}
+                    if(!filters.IsEmpty && (!filters.Contains(dest) || filters.Contains(source))){outside++;continue;}
                     if(proto!="TCP"&&proto!="UDP"){unsupported++;continue;}
                     if(!int.TryParse(V(row,"DestinationPort"),NumberStyles.None,CultureInfo.InvariantCulture,out int port)||port<1||port>65535){invalid++;continue;}
                     row["DestinationPort"]=Count(port);row["Protocol"]=proto;
@@ -154,9 +147,11 @@ internal static class AccessAnalyzer
     private static bool Private(IPAddress ip)=>RemoteVpn.IsPrivateTarget(new UriBuilder("http",ip.ToString()).Uri);
     internal static async Task CheckTcp(AccessAnalysis analysis,CancellationToken token,Action<string> progress)
     {
-        var network=Network(analysis.Target);
+        var filters=NetworkFilters.Parse(analysis.Target);
+        if (!filters.SupportsTcpCheck)
+            throw new InvalidOperationException("Choose one IPv4 network /24 through /32 for TCP validation.");
         var tcp=analysis.Endpoints.Where(e=>e.Protocol=="TCP").ToArray();
-        if(tcp.Any(e=>!InNetwork(e.IP,network)||!IPv4(e.IP,out var ip)||!Private(ip))) throw new InvalidOperationException("TCP validation is limited to observed private IPv4 destinations.");
+        if(tcp.Any(e=>!filters.Contains(e.IP)||!IPv4(e.IP,out var ip)||!Private(ip))) throw new InvalidOperationException("TCP validation is limited to observed private IPv4 destinations.");
         await Parallel.ForEachAsync(tcp,new ParallelOptions{MaxDegreeOfParallelism=6,CancellationToken=token},async (e,ct)=>{
             using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);limit.CancelAfter(TimeSpan.FromSeconds(4));
             using var socket=new TcpClient(AddressFamily.InterNetwork);

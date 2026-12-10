@@ -42,7 +42,7 @@ internal sealed class WorkspaceGuideWindow : Window
             ("TOP Traffic","ТОП трафика","View the ranking by traffic volume, not current speed.","Рейтинг по объёму, а не текущей скорости."),
             ("Filter","Поиск","Filter the displayed table. Advanced search is planned next.","Фильтр отображаемой таблицы. Расширенный поиск — следующий этап."));
         Group("02 / COLLECTION","02 / СБОР ДАННЫХ",
-            ("Connect / NAT","Подключение / NAT","Enter one router per line, shared credentials and office CIDR; Collect NAT combines multiple routers.","Введите роутеры по одному на строку, общие логин, пароль и сеть офиса; «Собрать NAT» объединит результаты."),
+            ("Connect / NAT","Подключение / NAT","Enter one router per line and the shared credentials. To filter the results, enter destination CIDRs separated by commas.","Введите роутеры по одному на строку, общий логин и пароль. Чтобы отобрать назначения, впишите сети CIDR через запятую."),
             ("VPN REMOTE","VPN REMOTE","Use a pre-existing authorized VPN; does not establish a tunnel.","Использовать уже подключённый разрешённый VPN; туннель не создаётся."),
             ("Collect traffic","Собрать трафик","Choose one monitor period and collect TOP Traffic.","Выберите один период монитора и соберите TOP Traffic."),
             ("HTTPS","HTTPS","Prefer trusted HTTPS. HTTP is not encrypted.","Предпочтителен доверенный HTTPS. HTTP не шифруется."),
@@ -51,7 +51,7 @@ internal sealed class WorkspaceGuideWindow : Window
             ("Stop","Стоп","Cancel active collection.","Остановить текущий сбор."),
             ("Tools: central import / demo","Инструменты: центральный импорт / демо","Import an authorized gateway CSV or run an offline sample.","Импорт CSV разрешённого шлюза или офлайн-пример."));
         Group("03 / REPORTS","03 / ОТЧЁТЫ",
-            ("Report selector","Выбор отчёта","Select office destinations, related flows, all connections, clients or traffic reports.","Выберите назначения в офис, связанные потоки, все соединения, клиентов или отчёты трафика."),
+            ("Report selector","Выбор отчёта","Select filtered destinations, related flows, all connections, clients or traffic reports.","Выберите назначения по фильтру, связанные потоки, все соединения, клиентов или отчёты трафика."),
             ("Show in Observer","Показать в Observer","Load the selected CSV into the main window.","Загрузить выбранный CSV в главное окно."),
             ("Open Excel","Открыть Excel","Open the generated workbook with the installed spreadsheet application.","Открыть сформированную книгу в установленном табличном приложении."),
             ("Reports / Open reports","Отчёты / Открыть отчёты","Open the local report folder.","Открыть локальную папку отчётов."),

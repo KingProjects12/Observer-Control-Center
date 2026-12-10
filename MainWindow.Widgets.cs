@@ -57,7 +57,7 @@ public partial class MainWindow
                 value=busy?T("Running","В процессе"):T("Ready","Готово");detail=_islandOperation;extra=_islandDetail;
                 if(c?.IsNatRunning==true&&c.RouterCount>0){progress=(double)c.Processed/c.RouterCount;value=c.Processed+"/"+c.RouterCount;}break;
             case WidgetKind.Connections:
-                if(has){value=c!.OfficeCount.ToString();detail=T("Office observations in NAT","Наблюдения NAT в офис");}
+                if(has){value=c!.OfficeCount.ToString();detail=T("Selected NAT observations","Отобрано наблюдений NAT");}
                 else if(_connections!=null){value=_connections.Rows.Count.ToString();detail=T("Rows in loaded CSV","Строк в загруженном CSV");}break;
             case WidgetKind.Tcp:
                 if(a?.OpenTcp is int n){value=n.ToString();detail=T("Open checked TCP endpoints","Открытые проверенные TCP");}else detail=T("Run TCP checks in the module","Выполните проверку TCP в модуле");break;
@@ -96,6 +96,6 @@ public partial class MainWindow
         }
         var editor=new WidgetEditorWindow(new WidgetLayout(),ReadWidget);
         editor.Measure(new Size(1100,700));editor.Arrange(new Rect(0,0,1100,700));editor.Close();
-        return ReadWidget(WidgetKind.Updates).Value=="2.7.0-preview.2";
+        return ReadWidget(WidgetKind.Updates).Value=="2.7.0-preview.3";
     }
 }

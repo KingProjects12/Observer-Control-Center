@@ -1,4 +1,20 @@
 using KeeneticObserver;
+if (Engine.TargetSubnet != "" || Engine.TargetIP("203.0.113.1") || Engine.DestinationMatch("203.0.113.1") != "UNFILTERED")
+    throw new Exception("Clean profile must start without any network filter");
+var filters = NetworkFilters.Parse("203.0.113.9/32, 198.51.100.128/25; 203.0.113.9/32");
+if (filters.Text != "198.51.100.128/25, 203.0.113.9/32" ||
+    !filters.Contains("198.51.100.128") || !filters.Contains("198.51.100.255") ||
+    filters.Contains("198.51.100.127") || !filters.Contains("203.0.113.9") || filters.Contains("203.0.113.10"))
+    throw new Exception("CIDR union, boundaries or single host failed");
+if (!NetworkFilters.Parse("0.0.0.0/0").Contains("203.0.113.255")) throw new Exception("IPv4 /0 failed");
+foreach (string invalid in new[] { "198.51.100.129/25", "192.0.2.0/33", "::/0", "192.0.2/24", "192.0.2.0/24,", "," })
+{
+    try { NetworkFilters.Parse(invalid); throw new Exception("Invalid filter accepted: " + invalid); }
+    catch (FormatException) { }
+}
+Engine.SetTargetSubnet(filters.Text);
+if (Engine.RawOfficeTokenCount("198.51.100.127, 198.51.100.128, 203.0.113.9, 203.0.113.90") != 2)
+    throw new Exception("Raw evidence does not respect the selected networks");
 Engine.SetTargetSubnet(Engine.DemoSubnet);
 Engine.CheckSelfTestFixtures();
 Engine.CheckAuthSelfTestFixtures();
@@ -27,6 +43,8 @@ try
     if(batch.OfficeCount!=2 || batch.Complete!=1 || batch.Partial!=1 || batch.Failed!=1 || !File.Exists(batch.Excel)) throw new Exception("Batch coverage mismatch");
     var csv=File.ReadAllText(Path.Combine(batch.Folder,"07_Office_To_Connections.csv"));
     if(!csv.Contains("\"192.0.2.1\"") || !csv.Contains("\"192.0.2.2\"") || csv.Contains("\"192.0.2.3\"")) throw new Exception("Batch router identity mismatch");
+    if (AccessAnalyzer.ReadCsv(Path.Combine(batch.Folder,"01_All_Connections.csv")).Count != 4)
+        throw new Exception("Unfiltered observations missing from the batch export");
     var statuses=File.ReadAllText(Path.Combine(batch.Folder,"00_Router_Status.csv"));
     if(!statuses.Contains("FAILED") || !statuses.Contains("PARTIAL")) throw new Exception("Batch status mismatch");
     using var cancel=new CancellationTokenSource();cancel.Cancel();
@@ -45,6 +63,28 @@ try
     if(analysis.Endpoints.Count!=2||analysis.Sources.Count!=3||analysis.Endpoints.Single(e=>e.Protocol=="TCP").Observations!="2"||analysis.Audit[0].ReverseOrOutside!="1"||analysis.Audit[0].Invalid!="1")throw new Exception("Access cleanup mismatch");
     AccessAnalyzer.Compare(analysis,AccessAnalyzer.Analyze(new[]{input},"198.51.100.0/24",CancellationToken.None),AccessAnalyzer.Analyze(new[]{later},"198.51.100.0/24",CancellationToken.None));
     if(analysis.Changes.Count!=2||analysis.Changes.Count(e=>e.Change=="NEW OBSERVATION")!=1)throw new Exception("Comparison mismatch");
+    var unfiltered = AccessAnalyzer.Analyze(new[]{input}, "", CancellationToken.None);
+    if (unfiltered.Endpoints.Count != 2 || unfiltered.Audit[0].ReverseOrOutside != "0")
+        throw new Exception("Empty filters should accept both observed directions");
+    var custom = AccessAnalyzer.Analyze(new[]{input}, "198.51.100.23/32, 203.0.113.0/26", CancellationToken.None);
+    if (custom.Endpoints.Count != 1 || custom.Endpoints[0].IP != "198.51.100.23")
+        throw new Exception("CSV analysis ignored the custom filters");
+    foreach (var selection in new[] {unfiltered, custom})
+    {
+        try { await AccessAnalyzer.CheckTcp(selection, CancellationToken.None, _=>{}); }
+        catch (InvalidOperationException) { continue; }
+        throw new Exception("Passive report scope incorrectly enabled TCP checks");
+    }
+    string central = Path.Combine(root, "flows.csv");
+    File.WriteAllText(central, "SourceIP,DestinationIP,Protocol\\n192.0.2.1,198.51.100.128,TCP\\n192.0.2.1,203.0.113.10,UDP\\n");
+    Engine.SetTargetSubnet(filters.Text);
+    if (CentralFlowImporter.ParseFile(central, CancellationToken.None).Target.Count != 1)
+        throw new Exception("Imported flow filter failed");
+    Engine.SetTargetSubnet("");
+    var allFlows = CentralFlowImporter.ParseFile(central, CancellationToken.None);
+    if (allFlows.Target.Count != 2 || allFlows.OfficeRelated.Count != 0 ||
+        allFlows.All.Any(e=> e.TargetMatch != "UNFILTERED" || e.OfficeDirection != "NONE"))
+        throw new Exception("Unfiltered observations incorrectly labeled as office matches");
     if(!File.Exists(Engine.SaveAccessReport(Path.Combine(root,"analysis"),analysis)))throw new Exception("Access export failed");
 }
 finally { if(Directory.Exists(root)) Directory.Delete(root,true); }

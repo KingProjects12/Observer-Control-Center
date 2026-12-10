@@ -51,11 +51,35 @@ internal static class UiSmoke
         }
         finally {gallery.Close();AppearanceTheme.SetSnow(snow);AppearanceTheme.Apply(true);}
     }
+    private static void CheckNetworkFilterEditor()
+    {
+        string directory = Directory.CreateTempSubdirectory("ObserverFilterSmoke").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "filters.txt");
+            var editor = new NetworkFilterEditor(path);
+            var save = editor.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().Single();
+            Require(editor.Text == "", "no initial network filters");
+            editor.Text = "203.0.113.1/32, 192.0.2.0/25";
+            Click(save);
+            string expected = "192.0.2.0/25, 203.0.113.1/32";
+            Require(new NetworkFilterEditor(path).Text == expected, "saved network filters reopen");
+            editor.Text = "192.0.2.1/25";
+            Click(save);
+            Require(File.ReadAllText(path) == expected, "invalid filter preserves the saved selection");
+            editor.Text = "";
+            Click(save);
+            Require(new NetworkFilterEditor(path).Text == "", "cleared filters reopen empty");
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     public static void Run()
     {
         foreach(string language in new[]{"english","russian"})
         {
             UiText.ApplyLanguage(language);
+            CheckNetworkFilterEditor();
             Require(UiText.IsRussian==(language=="russian"),"language");
             AppearanceTheme.Apply(false);
             var main=new MainWindow(true);

@@ -14,7 +14,8 @@ namespace Observer.ControlCenter;
 // WPF shell for the complete original v1.9.1 collector. No legacy WinForms UI.
 internal sealed class LegacyCollectorPanel : UserControl
 {
-    private readonly TextBox _address, _user, _target, _samples, _interval;
+    private readonly TextBox _address, _user, _samples, _interval;
+    private readonly NetworkFilterEditor _target;
     private readonly RichTextBox _log;
     private readonly TextBlock _batchSummary;
     private readonly ProgressBar _batchProgress;
@@ -39,12 +40,12 @@ internal sealed class LegacyCollectorPanel : UserControl
     private static string T(string en, string ru) => UiText.T(en, ru);
     private static readonly (string File, string En, string Ru)[] Views =
     {
-        ("07_Office_To_Connections.csv", "To office", "В офис"),
+        ("07_Office_To_Connections.csv", "Selected destinations", "Выбранные назначения"),
         ("00_Router_Status.csv", "Router status", "Статус роутеров"),
-        ("05_Office_Related.csv", "Office related", "Все связанные с офисом"),
+        ("05_Office_Related.csv", "Related to selected networks", "Связанные с выбранными сетями"),
         ("01_All_Connections.csv", "All connections", "Все соединения"),
         ("02_Target_Connections.csv", "Target connections", "Целевые соединения"),
-        ("06_Office_Related_Links.csv", "Office links", "Направления офиса"),
+        ("06_Office_Related_Links.csv", "Selected network links", "Связи выбранных сетей"),
         ("03_Source_To_Destination.csv", "Source to destination", "Источник → назначение"),
         ("04_Clients.csv", "Clients", "Клиенты"),
         ("02_Other_Connections.csv", "Other connections", "Прочие соединения"),
@@ -67,6 +68,7 @@ internal sealed class LegacyCollectorPanel : UserControl
     private string _requestedMode="nat";
     private readonly Dictionary<string,(string Folder,string? Excel,string? Selected)> _reportsByMode=new();
     private string? _natFile;
+    private string _lastReportFilters = "";
     internal string? NatFile=>_natFile;
     internal event Action? NavigateAccess;
     internal event Action<string>? CsvSelected;
@@ -138,7 +140,7 @@ internal sealed class LegacyCollectorPanel : UserControl
         if(_trafficSettings!=null)_trafficSettings.Visibility=operation=="traffic"?Visibility.Visible:Visibility.Collapsed;
         if(_routerStatusArea!=null)_routerStatusArea.Visibility=operation=="traffic"?Visibility.Collapsed:Visibility.Visible;
         _reflowWorkspace?.Invoke();
-        if(_modeHint!=null)_modeHint.Text=operation=="traffic"?T("Choose one router and the observation window. Results show registered-device Internet volume, not all LAN/VPN traffic.","Выберите один роутер и период. Результаты показывают объём интернет-трафика зарегистрированных устройств, а не все LAN/VPN-потоки."):T("Collect observed NAT connections from authorized routers and match the office subnet.","Соберите наблюдаемые NAT-соединения разрешённых роутеров и отфильтруйте сеть офиса.");
+        if(_modeHint!=null)_modeHint.Text=operation=="traffic"?T("Choose one router and the observation window. Results show registered-device Internet volume, not all LAN/VPN traffic.","Выберите один роутер и период. Результаты показывают объём интернет-трафика зарегистрированных устройств, а не все LAN/VPN-потоки."):T("Collect observed NAT connections. Optionally filter by destination network.","Соберите наблюдаемые NAT-соединения. При необходимости укажите сети назначения.");
     }
     public LegacyCollectorPanel(string address, bool vpn = false, bool traffic = false,bool embedded=false,bool offline=false)
     {
@@ -176,7 +178,8 @@ internal sealed class LegacyCollectorPanel : UserControl
         var individual=new Button{Content=T("Individual router credentials","Индивидуальные данные роутеров"),Style=(Style)FindResource("FlatButton"),HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,4)};
         individual.Click+=(_,_)=>EditLogin();form.Children.Add(individual);
         var network=new WrapPanel{Margin=new Thickness(0,3,0,4)};
-        network.Children.Add(LabelFor(T("Office /24","Сеть офиса /24")));_target=new TextBox{Width=165,Text=LoadTarget(),Margin=new Thickness(0,0,10,0)};network.Children.Add(_target);
+        _target = new NetworkFilterEditor(NetworkFilterEditor.NatPath);
+        network.Children.Add(_target);
         _https=new CheckBox{IsChecked=LoadHttps(),Visibility=Visibility.Collapsed};network.Children.Add(_https);
         form.Children.Add(network);
         var protocolRow=new WrapPanel{Margin=new Thickness(0,6,0,4)};
@@ -194,7 +197,7 @@ internal sealed class LegacyCollectorPanel : UserControl
         var periodRow=new WrapPanel{Margin=new Thickness(0,5,0,0)};periodRow.Children.Add(LabelFor(T("Traffic window","Период трафика")));
         _period=new ComboBox{Width=150,ItemsSource=new[]{T("3 minutes","3 минуты"),T("1 hour","1 час"),T("3 hours","3 часа"),T("24 hours","24 часа")},SelectedIndex=traffic?3:0};periodRow.Children.Add(_period);form.Children.Add(periodRow);_trafficSettings=periodRow;
         void UpdateConnectionSummary(){_addressSummary.Text=T("Selected routers: ","Выбрано роутеров: ")+BatchNatCollector.Split(_address.Text).Distinct(StringComparer.OrdinalIgnoreCase).Count()+"  •  "+(_https.IsChecked==true?"HTTPS":"HTTP")+"  •  VPN "+(_vpn.IsChecked==true?"ON":"OFF")+"  •  "+_target.Text;}
-        _address.TextChanged+=(_,_)=>UpdateConnectionSummary();_target.TextChanged+=(_,_)=>UpdateConnectionSummary();_vpn.Checked+=(_,_)=>UpdateConnectionSummary();_vpn.Unchecked+=(_,_)=>UpdateConnectionSummary();
+        _address.TextChanged+=(_,_)=>UpdateConnectionSummary();_target.Input.TextChanged+=(_,_)=>UpdateConnectionSummary();_vpn.Checked+=(_,_)=>UpdateConnectionSummary();_vpn.Unchecked+=(_,_)=>UpdateConnectionSummary();
         _https.Checked+=(_,_)=>{UpdateConnectionSummary();SaveProtocol();};_https.Unchecked+=(_,_)=>{UpdateConnectionSummary();SaveProtocol();};UpdateConnectionSummary();
         Group("Collection", "Сбор данных", "Choose a collection operation.", "Выберите операцию сбора.");
         _modeHint=(TextBlock)section.Children[1];
@@ -220,7 +223,7 @@ internal sealed class LegacyCollectorPanel : UserControl
         _batchSummary=new TextBlock{Text=T("No collection started","Сбор ещё не запускался"),TextWrapping=TextWrapping.Wrap,Foreground = (Brush)FindResource("DialogAccent"),Margin=new Thickness(0,8,0,4)};statusArea.Children.Add(_batchSummary);
         _batchProgress=new ProgressBar{Minimum=0,Maximum=1,Height=6,Margin=new Thickness(0,3,0,8)};statusArea.Children.Add(_batchProgress);
         _batchGrid=new DataGrid{AutoGenerateColumns=false,IsReadOnly=true,CanUserAddRows=false,MaxHeight=180,MinHeight=64,RowHeight=28,FontSize=14};
-        foreach(string key in new[]{"Router","Status","Samples","Office"}){var c=new DataGridTextColumn{Header=key switch{"Router"=>T("Router","Роутер"),"Status"=>T("Status","Статус"),"Samples"=>T("Snapshots","Снимки"),_=>T("Office","В офис")},Binding=new Binding(key),Width=new DataGridLength(1,DataGridLengthUnitType.Star)};if(key=="Status"){var st=new Style(typeof(TextBlock));st.Setters.Add(new Setter(TextBlock.ForegroundProperty,new Binding(key){Converter=new StatusBrushConverter()}));c.ElementStyle=st;}_batchGrid.Columns.Add(c);}statusArea.Children.Add(_batchGrid);
+        foreach(string key in new[]{"Router","Status","Samples","Office"}){var c=new DataGridTextColumn{Header=key switch{"Router"=>T("Router","Роутер"),"Status"=>T("Status","Статус"),"Samples"=>T("Snapshots","Снимки"),_=>T("Selected","Отобрано")},Binding=new Binding(key),Width=new DataGridLength(1,DataGridLengthUnitType.Star)};if(key=="Status"){var st=new Style(typeof(TextBlock));st.Setters.Add(new Setter(TextBlock.ForegroundProperty,new Binding(key){Converter=new StatusBrushConverter()}));c.ElementStyle=st;}_batchGrid.Columns.Add(c);}statusArea.Children.Add(_batchGrid);
         var statusExpander=new Expander{Header=T("Router status","Статусы роутеров"),IsExpanded=!embedded,Content=statusArea,Margin=new Thickness(0,4,0,0)};section.Children.Add(statusExpander);_routerStatusArea=statusExpander;
         Group("Reports", "Отчёты", "Select a report after collection, then view it or open Excel.", "После сбора выберите отчёт и откройте его в Observer или Excel.");
         Label(T("Report view", "Отображение отчёта"));
@@ -230,7 +233,7 @@ internal sealed class LegacyCollectorPanel : UserControl
         _show = Button(T("Show in Observer", "Показать в Observer"), (_,_) => { if (_view.SelectedItem is View v && _folder != null) { SelectedCsv = Path.Combine(_folder,v.File); CsvSelected?.Invoke(SelectedCsv); } }); _show.IsEnabled = false; _show.ToolTip=T("Open the selected CSV in the main table.","Показать выбранный CSV в главной таблице.");
         _excel = Button(T("Open Excel", "Открыть Excel"), (_,_) => Open(_excelPath)); _excel.IsEnabled = false; _excel.ToolTip=T("Open the generated Excel workbook.","Открыть сформированный файл Excel.");
         _reports = Button(T("Open reports", "Открыть отчёты"), (_,_) => Open(_folder)); _reports.IsEnabled = false; _reports.ToolTip=T("Open the current report folder.","Открыть папку текущего отчёта.");
-        _access=Button(T("Analyze access", "Анализ доступов"),(_,_)=>{var csv=_folder==null?null:Path.Combine(_folder,"07_Office_To_Connections.csv");if(_embedded){NavigateAccess?.Invoke();}else{new AccessAnalyzerWindow(csv,_target.Text){Owner=DialogOwner}.ShowDialog();}});_access.IsEnabled=false;
+        _access=Button(T("Analyze access", "Анализ доступов"),(_,_)=>{var csv=_folder==null?null:Path.Combine(_folder,"07_Office_To_Connections.csv");if(_embedded){NavigateAccess?.Invoke();}else{new AccessAnalyzerWindow(csv, _lastReportFilters){Owner=DialogOwner}.ShowDialog();}});_access.IsEnabled=false;
         Group("05 / ACTIVITY", "05 / ЖУРНАЛ", "Progress and diagnostic details. Copy the log when troubleshooting.", "Прогресс и диагностика. При ошибке скопируйте журнал.");
         _status = new TextBlock { Text = T("Ready. Choose NAT for destinations; TOP Traffic for volume.", "Готово. NAT — адреса назначения; TOP Traffic — объём трафика."), TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("DialogAccent") }; section.Children.Add(_status);
         _log = new RichTextBox { IsReadOnly = true, MinHeight = 140, MaxHeight = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Background = (Brush)FindResource("DialogLog"), Foreground = (Brush)FindResource("DialogText"), Margin = new Thickness(0,8,0,0) }; section.Children.Add(_log);
@@ -303,9 +306,6 @@ internal sealed class LegacyCollectorPanel : UserControl
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or InvalidDataException){_previewHint.Text=T("Preview unavailable: ","Предпросмотр недоступен: ")+ex.Message;}
     }
     private sealed record View(string File, string Label);
-    private static string TargetPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ObserverControlCenter.WidgetsPreview", "collector-target.txt");
-    private static string LoadTarget() { try { return File.Exists(TargetPath) ? File.ReadAllText(TargetPath).Trim() : ""; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; } }
-    private static void SaveTarget(string value) { try { Directory.CreateDirectory(Path.GetDirectoryName(TargetPath)!); File.WriteAllText(TargetPath, value); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
     private void Open(string? path)
     {
         try { if (!string.IsNullOrWhiteSpace(path) && (File.Exists(path) || Directory.Exists(path))) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
@@ -327,7 +327,7 @@ internal sealed class LegacyCollectorPanel : UserControl
             else if(line.StartsWith("CONNECTED"))r.Status="CONNECTED";
             else if(line.Contains("POST /auth status=200"))r.Status="AUTH OK";
             else if(line.StartsWith("Снимок ")){r.Samples=line.Split(' ').ElementAtOrDefault(1)??"";r.Status="COLLECTING";}
-            else if(line.StartsWith("COMPLETE | OFFICE ")||line.StartsWith("PARTIAL | OFFICE ")){r.Status=line.Split('|')[0].Trim();r.Office=line.Split(' ').Last();}
+            else if(line.StartsWith("COMPLETE | SELECTED ")||line.StartsWith("PARTIAL | SELECTED ")){r.Status=line.Split('|')[0].Trim();r.Office=line.Split(' ').Last();}
             else if(line.StartsWith("FAILED:")||line=="CANCELLED")r.Status=line;
             else return;
             RefreshLive();
@@ -399,7 +399,7 @@ internal sealed class LegacyCollectorPanel : UserControl
         var file=Path.Combine(folder,traffic?"08_Top_Traffic.csv":"07_Office_To_Connections.csv");
         if(File.Exists(file))
         {
-            if(!traffic){_natFile=file;NatReady?.Invoke(file,Engine.TargetSubnet);}
+            if(!traffic){_natFile=file;_lastReportFilters=Engine.TargetSubnet;NatReady?.Invoke(file,_lastReportFilters);}
             ReportReady?.Invoke(file,traffic);
         }
     }
@@ -431,8 +431,12 @@ internal sealed class LegacyCollectorPanel : UserControl
                 if (operation != "probe" && routers.Any(r=>!_overrides.ContainsKey(r)) && (user.Length == 0 || _password.Password.Length == 0)) throw new ArgumentException(T("Enter username and password.", "Введите логин и пароль."));
                 if (operation != "probe" && !https && MessageBox.Show(DialogOwner!,T("HTTP is not encrypted. Continue only on an authorized trusted network or VPN?", "HTTP не шифруется. Продолжить только в разрешённой доверенной сети или VPN?"),DialogTitle,MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes) return;
             }
-            if (operation == "demo") Engine.SetTargetSubnet(Engine.DemoSubnet);
-            if (operation is "nat" or "import") { Engine.SetTargetSubnet(_target.Text); if(prior!=null&&prior.Target!=Engine.TargetSubnet)throw new ArgumentException("Retry requires the original target.");SaveTarget(Engine.TargetSubnet); }
+            if (operation is "nat" or "import" or "demo")
+            {
+                Engine.SetTargetSubnet(_target.Text);
+                if (prior != null && prior.Target != Engine.TargetSubnet)
+                    throw new ArgumentException(T("Retry requires the original filters.", "Для повтора укажите исходные фильтры."));
+            }
             if (operation == "nat" && (!int.TryParse(_samples.Text,out samples) || samples is <1 or >12 || !int.TryParse(_interval.Text,out interval) || interval is <1 or >60)) throw new ArgumentException(T("Use 1–12 snapshots at intervals of 1–60 seconds.", "Укажите от 1 до 12 снимков с интервалом от 1 до 60 секунд."));
             if (operation == "import") { var dialog = new OpenFileDialog { Filter="CSV (*.csv)|*.csv", CheckFileExists=true }; if ((DialogOwner is Window owner?dialog.ShowDialog(owner):dialog.ShowDialog())!=true) return; import=dialog.FileName; }
         }
@@ -470,7 +474,7 @@ internal sealed class LegacyCollectorPanel : UserControl
                     Outcome=T("Incomplete","Неполный сбор") + $" {result.Complete}/{result.Statuses.Length}";
                 foreach(var s in result.Statuses)_live[s.Router]=new RouterLive{Router=s.Router,Status=s.Status,Office=s.OfficeRows,Samples=_live.TryGetValue(s.Router,out var current)?current.Samples:""};RefreshLive();
                 var single=result.Statuses.Length==1&&result.Complete==1?result.Statuses[0].ReportFolder:null;
-                SetReport(single??result.Folder,single==null?result.Excel:Path.Combine(single,"Keenetic_Network_Connections.xlsx"),T("Combined office rows: ","Общий отчёт в офис: ")+result.OfficeCount+$" | OK {result.Complete} | PARTIAL {result.Partial} | FAILED {result.Failed} | CANCELLED/NOT STARTED {result.Skipped}",false);
+                SetReport(single??result.Folder,single==null?result.Excel:Path.Combine(single,"Keenetic_Network_Connections.xlsx"),T("Selected rows: ","Отобрано строк: ")+result.OfficeCount+$" | OK {result.Complete} | PARTIAL {result.Partial} | FAILED {result.Failed} | CANCELLED/NOT STARTED {result.Skipped}",false);
                 if(string.IsNullOrEmpty(result.Excel)) Report(T("Excel unavailable; CSV is saved.","Excel недоступен; CSV сохранён."));
 
             }
@@ -478,7 +482,7 @@ internal sealed class LegacyCollectorPanel : UserControl
             {
                 CollectionResult result = operation=="import" ? await Task.Run(()=>CentralFlowImporter.Import(import!,log,cts.Token),cts.Token) : await Task.Run(()=>Engine.Run(operation=="demo",addr,user,secret,https,samples,interval,cts.Token,log,vpn),cts.Token);
                 if (result.Partial) Outcome=T("Incomplete","Неполный сбор");
-                SetReport(result.Folder,result.Excel,$"{result.Status} | ALL {result.All.Count} | TO OFFICE {result.Target.Count} | RELATED {result.OfficeRelated.Count}",false);
+                SetReport(result.Folder,result.Excel,$"{result.Status} | ALL {result.All.Count} | SELECTED {result.Target.Count} | RELATED {result.OfficeRelated.Count}",false);
             }
         }
         catch(OperationCanceledException) when(cts.IsCancellationRequested){Outcome=T("Stopped","Остановлено");Report("CANCELLED: "+T("Stopped by user.","Остановлено пользователем."));}

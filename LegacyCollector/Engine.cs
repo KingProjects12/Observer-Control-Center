@@ -158,37 +158,22 @@ namespace KeeneticObserver
     internal static class Engine
     {
         public const string DemoSubnet = "203.0.113.0/24";
-        public static string TargetSubnet { get; private set; } = DemoSubnet;
-        private static byte[] targetNetwork = new byte[] {203,0,113,0};
-        public static void SetTargetSubnet(string input)
-        {
-            string[] parts = (input ?? "").Trim().Split('/');
-            if (parts.Length != 2 || parts[1] != "24" || !IPAddress.TryParse(parts[0], out IPAddress address) ||
-                address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork || address.ToString() != parts[0] || address.GetAddressBytes()[3] != 0)
-                throw new ArgumentException("Enter a canonical IPv4 /24 network address, e.g. 203.0.113.0/24.");
-            targetNetwork = address.GetAddressBytes();
-            TargetSubnet = address + "/24";
-            RawOfficeToken = MakeOfficeRegex(targetNetwork);
-        }
+        private static readonly AsyncLocal<NetworkFilters?> sessionFilters = new();
+        private static NetworkFilters Filters => sessionFilters.Value ?? NetworkFilters.Empty;
+        public static string TargetSubnet => Filters.Text;
+        private static string FilterDescription => Filters.IsEmpty ? "All destinations" : Filters.Text;
+        public static void SetTargetSubnet(string input) => sessionFilters.Value = NetworkFilters.Parse(input);
+        internal static string DestinationMatch(string value) => Filters.DestinationMatch(value);
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = 50000000, RecursionLimit = 100 };
         private static readonly string[] AllCols = { "Timestamp", "Sample", "Router", "SourceName", "SourceIP", "SourceMAC", "SourcePort", "DestinationIP", "DestinationPort", "Protocol", "Packets", "Bytes", "TranslatedSource", "TranslatedDestination", "TranslatedSourcePort", "TranslatedDestinationPort", "TargetMatch", "Repeat", "ObservationCount", "FirstSeen", "LastSeen", "Note", "OfficeDirection", "OfficeFields", "EvidenceSource" };
         private static readonly string[] RouteCols = { "SourceName", "SourceIP", "DestinationIP", "Protocol", "DestinationPort", "Observations", "FirstSeen", "LastSeen", "Note" };
         private static readonly string[] OfficeRouteCols = { "SourceName", "SourceIP", "DestinationIP", "Protocol", "DestinationPort", "OfficeDirection", "OfficeFields", "Observations", "FirstSeen", "LastSeen", "Note" };
         private static readonly string[] HostCols = { "IP", "Name", "MAC" };
         // Raw JSON token evidence is NOT proof of a connection: it can appear in any metadata field.
-        private static Regex RawOfficeToken = MakeOfficeRegex(targetNetwork);
-        private static Regex MakeOfficeRegex(byte[] network) => new Regex(@"(?<![0-9.])" + Regex.Escape(network[0]+"."+network[1]+"."+network[2]+".") + @"(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![0-9.])", RegexOptions.Compiled);
+        private static readonly Regex RawAddress = new Regex(@"(?<![0-9.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9.])", RegexOptions.Compiled);
         private static readonly Regex V4 = new Regex(@"^\d{1,3}(\.\d{1,3}){3}$", RegexOptions.Compiled);
 
-        public static bool TargetIP(string value)
-        {
-            // IPv4 /24, compare octets, never treat a different /24 as a match.
-            IPAddress address;
-            if (!IPAddress.TryParse(value, out address) || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
-            byte[] b = address.GetAddressBytes();
-            return b[0] == targetNetwork[0] && b[1] == targetNetwork[1] && b[2] == targetNetwork[2];
-        }
-
+        public static bool TargetIP(string value) => Filters.Contains(value);
 
         internal static string OfficeEvidenceFields(Entry e)
         {
@@ -213,7 +198,11 @@ namespace KeeneticObserver
 
         internal static int RawOfficeTokenCount(string json)
         {
-            return RawOfficeToken.Matches(json ?? "").Count;
+            if (Filters.IsEmpty) return 0;
+            int count = 0;
+            foreach (Match match in RawAddress.Matches(json ?? ""))
+                if (Filters.Contains(match.Value)) count++;
+            return count;
         }
 
         public static Uri ParseRouterUri(string input, bool https)
@@ -425,7 +414,7 @@ namespace KeeneticObserver
                 lock (diagnosticLock) File.AppendAllText(diagnosticPath, line + Environment.NewLine, new UTF8Encoding(false));
                 log(message);
             };
-            report("SESSION  //  " + (demo ? "DEMO" : remoteVpnMode ? "REMOTE VPN" : "LIVE") + "; target=" + TargetSubnet + "; collector=1.9.1-port; no configuration writes.");
+            report("SESSION  //  " + (demo ? "DEMO" : remoteVpnMode ? "REMOTE VPN" : "LIVE") + "; destination filters=" + FilterDescription + "; collector=1.9.1-port; no configuration writes.");
             if (!demo && remoteVpnMode)
                 report("VPN REMOTE  //  Используется уже существующий маршрут Windows/шлюза. TCP-доступность не доказывает, что трафик идёт через VPN. Публичное управление не включается.");
             report("DIAGNOSTICS  //  Журнал текущего запуска: " + diagnosticPath);
@@ -529,7 +518,7 @@ namespace KeeneticObserver
                 }
                 ProcessSnapshots(result, snaps, hostsJson, routerIp, hostsUnavailable, report);
                 completed = true;
-                report("Готово: " + result.All.Count + " NAT-наблюдений, " + result.Target.Count + " TO OFFICE, " +
+                report("Готово: " + result.All.Count + " NAT-наблюдений, " + result.Target.Count + " SELECTED, " +
                     result.OfficeRelated.Count + " RELATED, " + result.Routes.Count + " офисных направлений.");
                 return result;
             }
@@ -665,24 +654,24 @@ namespace KeeneticObserver
                             Packets = Field(n, "packets"), Bytes = Field(n, "bytes"),
                             TranslatedSource = Field(n, "src-out"), TranslatedDestination = Field(n, "dst-out"),
                             TranslatedSourcePort = Field(n, "sport-out"), TranslatedDestinationPort = Field(n, "dport-out"),
-                            TargetMatch = TargetIP(dst) ? "YES" : "NO", EvidenceSource = "KEENETIC_NAT",
+                            TargetMatch = DestinationMatch(dst), EvidenceSource = "KEENETIC_NAT",
                             Note = dst == routerIp.Split(':')[0] && dport == "53" && proto == "UDP" ? "LOCAL_ROUTER_DNS" : ""
                         };
                         e.OfficeFields = OfficeEvidenceFields(e);
                         e.OfficeDirection = OfficeDirectionFor(e);
                         result.All.Add(e);
                         parsedCount++;
-                        if (e.TargetMatch == "YES") result.Target.Add(e);
+                        if (e.TargetMatch != "NO") result.Target.Add(e);
                         if (e.OfficeFields.Length != 0) result.OfficeRelated.Add(e);
                     }
                     report("PARSE  //  sample=" + snap.Number + "; candidate_records=" + rows.Count + "; accepted=" + parsedCount + "; skipped=" + (rows.Count - parsedCount) +
-                        "; office_outbound=" + result.Target.Count + "; office_related=" + result.OfficeRelated.Count +
+                        "; selected_destinations=" + result.Target.Count + "; office_related=" + result.OfficeRelated.Count +
                         "; raw_office_tokens=" + RawOfficeTokenCount(snap.Json));
                     if (rows.Count > 0 && parsedCount == 0)
                         throw new InvalidDataException("NAT содержит записи, но IP-поля не распознаны. Сырой ответ в Raw_JSON.");
                 }
                 Summarize(result);
-                report("OFFICE COVERAGE  //  source=NAT; to-office=" + result.Target.Count +
+                report("FILTER COVERAGE  //  source=NAT; selected=" + result.Target.Count +
                     "; related-any-field=" + result.OfficeRelated.Count + "; raw-JSON-mentions=" + result.RawOfficeReferences +
                     ". Zero does NOT prove zero VPN traffic.");
                 result.HostnamesMissing |= hostsUnavailable;
@@ -891,8 +880,8 @@ namespace KeeneticObserver
                 new Sheet("Source rules",sourceCols,a.Sources.Cast<object>().ToList()),
                 new Sheet("Import audit",auditCols,a.Audit.Cast<object>().ToList()),
                 new Sheet("Read me",new[]{"Topic","Purpose"},new List<object>{
-                    new Note("Target",a.Target),
-                    new Note("Direction","Original destination in office /24 and original source outside it; translated addresses are not independent flows."),
+                    new Note("Target",a.Target.Length == 0 ? "All destinations" : a.Target),
+                    new Note("Direction",a.Target.Length == 0 ? "All observed original endpoints." : "Original destination in the selected networks and original source outside them."),
                     new Note("Coverage","Observed NAT only; check original router status files, sampling time and VPN/LAN coverage."),
                     new Note("TCP","A connection from this PC confirms reachability at check time only, not service identity or business need."),
                     new Note("UDP","Observation only; TCP connect is never used to validate UDP."),
@@ -912,18 +901,19 @@ namespace KeeneticObserver
             catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){try{File.Delete(excel);}catch{}return "";}
         }
 
-        internal static string SaveBatchOfficeReport(string folder,List<Entry> rows,IEnumerable<BatchRouterStatus> statuses)
+        internal static string SaveBatchOfficeReport(string folder,List<Entry> rows,List<Entry> allRows,IEnumerable<BatchRouterStatus> statuses)
         {
             string[] statusCols = { "Router", "Status", "OfficeRows", "AllRows", "ReportFolder" };
             var statusRows=statuses.Cast<object>().ToList();
+            SaveCsv(Path.Combine(folder,"01_All_Connections.csv"),AllCols,allRows.Cast<object>());
             SaveCsv(Path.Combine(folder,"07_Office_To_Connections.csv"),AllCols,rows.Cast<object>());
             SaveCsv(Path.Combine(folder,"00_Router_Status.csv"),statusCols,statusRows);
             string excel=Path.Combine(folder,"Office_Connections_All_Routers.xlsx");
             var sheets=new List<Sheet> {
-                new Sheet("To office",AllCols,rows.Cast<object>().ToList()),
+                new Sheet("Selected destinations",AllCols,rows.Cast<object>().ToList()),
                 new Sheet("Router status",statusCols,statusRows),
                 new Sheet("Read me",new[]{"Topic","Purpose"},new List<object>{
-                    new Note("Target",TargetSubnet+"; original DestinationIP only."),
+                    new Note("Target",FilterDescription+"; original DestinationIP only."),
                     new Note("Repeat","Original per-router observation flags; rows are not deleted."),
                     new Note("Coverage","Check Router status. Failed, cancelled and partial routers mean incomplete coverage. Zero matches does not prove absence of VPN/LAN traffic."),
                     new Note("Privacy","Internal network data; keep private.")
@@ -940,7 +930,7 @@ namespace KeeneticObserver
             token.ThrowIfCancellationRequested();
             SaveCsv(Path.Combine(r.Folder, "01_All_Connections.csv"), AllCols, r.All.Cast<object>());
             SaveCsv(Path.Combine(r.Folder, "02_Target_Connections.csv"), AllCols, r.Target.Cast<object>());
-            SaveCsv(Path.Combine(r.Folder, "02_Other_Connections.csv"), AllCols, r.All.Where(x => x.TargetMatch != "YES").Cast<object>());
+            SaveCsv(Path.Combine(r.Folder, "02_Other_Connections.csv"), AllCols, r.All.Where(x => x.TargetMatch == "NO").Cast<object>());
             SaveCsv(Path.Combine(r.Folder, "03_Source_To_Destination.csv"), RouteCols, r.Routes.Cast<object>());
             SaveCsv(Path.Combine(r.Folder, "04_Clients.csv"), HostCols, r.Hosts.Cast<object>());
             SaveCsv(Path.Combine(r.Folder, "05_Office_Related.csv"), AllCols, r.OfficeRelated.Cast<object>());
@@ -953,7 +943,7 @@ namespace KeeneticObserver
                 : Path.Combine(r.Folder, "Keenetic_Network_Connections.xlsx");
             var sheets = new List<Sheet> {
                 new Sheet("All connections", AllCols, r.All.Cast<object>().ToList()),
-                new Sheet("Target office", AllCols, r.Target.Cast<object>().ToList()),
+                new Sheet("Selected destinations", AllCols, r.Target.Cast<object>().ToList()),
                 new Sheet("Office related", AllCols, r.OfficeRelated.Cast<object>().ToList()),
                 new Sheet("Office links", OfficeRouteCols, r.OfficeRelatedRoutes.Cast<object>().ToList()),
                 new Sheet("Source to destination", RouteCols, r.Routes.Cast<object>().ToList()),
@@ -964,7 +954,7 @@ namespace KeeneticObserver
                     new Note("Skipped/unparsed candidate rows", r.SkippedRecords.ToString(CultureInfo.InvariantCulture)),
                     new Note("Collector clock zone", DateTimeOffset.Now.ToString("zzz", CultureInfo.InvariantCulture) + " (local Windows clock; imported time values preserved as supplied)"),
                     new Note("VPN configured by app", "NO"),
-                    new Note("Target subnet", TargetSubnet),
+                    new Note("Destination filters", FilterDescription),
                     new Note(r.Imported ? "Imported flow observations" : "NAT observations", r.All.Count.ToString()),
                     new Note("Target observations", r.Target.Count.ToString()),
                     new Note("Office related observations (all fields)", r.OfficeRelated.Count.ToString()),
@@ -981,7 +971,7 @@ namespace KeeneticObserver
                 new Sheet("Read me", new[] { "Topic", "Purpose" }, new List<object> {
                     new Note("Mode", r.Imported ? "OFFLINE IMPORT - pre-existing central log; no router requests" : r.Demo ? "DEMO - synthetic, no router requests" : r.VpnRemote ? "REMOTE VPN - existing routed access, same read-only RCI API" : "LIVE - Keenetic API read-only"),
                     new Note("VPN", "The VPN must already exist and allow RCI management IP/port. TCP reachability does not prove VPN routing."),
-                    new Note("Target", "ONLY original DestinationIP inside " + TargetSubnet + "; confirmed NAT observation, not all VPN traffic."),
+                    new Note("Target", "Original DestinationIP selection: " + FilterDescription + "; confirmed NAT observation, not all VPN traffic."),
                     new Note("Office related", "Office IP in ANY of SourceIP/DestinationIP/TranslatedSource/TranslatedDestination; NOT necessarily directed TO office."),
                     new Note("Office direction", "TO_OFFICE means original DestinationIP matches; FROM_OFFICE means original SourceIP matches; NAT_REFERENCE_REVIEW needs human review."),
                     new Note("Route and interfaces", "GET /rci/show/ip/route + GET /rci/show/interface are optional read-only context, NOT connection records."),
@@ -1000,7 +990,7 @@ namespace KeeneticObserver
                 "Evidence source: " + (r.Imported ? "CENTRAL_FLOW_CSV" : "KEENETIC_NAT") + Environment.NewLine +
                 "Skipped/unparsed candidate records: " + r.SkippedRecords + Environment.NewLine +
                 "Collector local UTC offset: " + DateTimeOffset.Now.ToString("zzz", CultureInfo.InvariantCulture) + Environment.NewLine +
-                "Target: " + TargetSubnet + Environment.NewLine +
+                "Destination filters: " + FilterDescription + Environment.NewLine +
                 "All observed/imported rows: " + r.All.Count + Environment.NewLine +
                 "Target observations (original DestinationIP): " + r.Target.Count + Environment.NewLine +
                 "Office related observations (ANY IP field): " + r.OfficeRelated.Count + Environment.NewLine +
@@ -1017,9 +1007,9 @@ namespace KeeneticObserver
                 "KEENETIC OBSERVER v1.8 OFFICE VISIBILITY REPORT" + Environment.NewLine +
                 "Evidence source: " + (r.Imported ? "CENTRAL_FLOW_CSV (supplied CSV evidence)" : "KEENETIC_NAT (router API)") + Environment.NewLine +
                 "Skipped/unparsed candidate records: " + r.SkippedRecords + Environment.NewLine +
-                "Only target subnet: " + TargetSubnet + Environment.NewLine +
+                "Destination filters: " + FilterDescription + Environment.NewLine +
                 "Recorded observations: " + r.All.Count + Environment.NewLine +
-                "TO OFFICE (original DestinationIP): " + r.Target.Count + Environment.NewLine +
+                "Selected (original DestinationIP): " + r.Target.Count + Environment.NewLine +
                 "OFFICE RELATED (any of four IP fields): " + r.OfficeRelated.Count + Environment.NewLine +
                 "Office references in RAW NAT JSON (not verified flows): " + r.RawOfficeReferences + Environment.NewLine +
                 "Route metadata: " + r.RouteCheck + Environment.NewLine +

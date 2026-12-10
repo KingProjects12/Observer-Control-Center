@@ -7,7 +7,8 @@ namespace Observer.ControlCenter;
 
 public sealed class KeeneticCollectorWindow : Window
 {
-    private readonly TextBox _address, _username, _target, _samples, _interval;
+    private readonly TextBox _address, _username, _samples, _interval;
+    private readonly NetworkFilterEditor _target;
     private readonly PasswordBox _password;
     private readonly CheckBox _https;
     private readonly Button _collect, _cancel;
@@ -38,7 +39,8 @@ public sealed class KeeneticCollectorWindow : Window
         root.Children.Add(new TextBlock { Text = T("Password (not saved)", "Пароль (не сохраняется)"), Margin = new Thickness(0,5,0,4) });
         _password = new PasswordBox { Background = (Brush)FindResource("DialogField"), Foreground = (Brush)FindResource("DialogText"), Padding = new Thickness(10,8,10,8), Margin = new Thickness(0,0,0,5) };
         root.Children.Add(_password);
-        _target = Field(T("Target network (IPv4 CIDR)", "Целевая сеть (IPv4 CIDR)"), "");
+        _target = new NetworkFilterEditor(NetworkFilterEditor.NatPath);
+        root.Children.Add(_target);
         _samples = Field(T("Snapshots (1–12)", "Снимки (1–12)"), "3");
         _interval = Field(T("Interval in seconds (3–60)", "Интервал в секундах (3–60)"), "5");
         _https = new CheckBox { Content = T("Use HTTPS (recommended)", "Использовать HTTPS (рекомендуется)"), IsChecked = true, Foreground = (Brush)FindResource("DialogText"), Margin = new Thickness(0,7,0,7) };

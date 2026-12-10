@@ -1,4 +1,5 @@
 using System.Globalization;
+using KeeneticObserver;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -45,15 +46,8 @@ public static class KeeneticNatCollector
 
     public static (uint Network, uint Mask) ParseTarget(string value)
     {
-        var parts = value.Trim().Split('/');
-        if (parts.Length != 2 || !IPv4(parts[0], out var ip) ||
-            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int prefix) || prefix is < 1 or > 32)
-            throw new ArgumentException(T("Enter the target IPv4 network in CIDR notation.", "Введите целевую сеть IPv4 в формате CIDR."));
-        uint mask = uint.MaxValue << (32 - prefix);
-        uint address = Number(ip);
-        if ((address & mask) != address)
-            throw new ArgumentException(T("CIDR must start at the network address.", "CIDR должен начинаться с адреса сети."));
-        return (address, mask);
+        try { return NetworkFilters.ParseRange(value); }
+        catch (FormatException ex) { throw new ArgumentException(ex.Message, nameof(value), ex); }
     }
 
     private static uint Number(IPAddress ip) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ip.GetAddressBytes());
@@ -145,6 +139,10 @@ public static class KeeneticNatCollector
     }
 
     public static NatResult Parse(string natJson, string hostsJson, string router, string timestamp, int sample, (uint Network, uint Mask) target)
+        => Parse(natJson, hostsJson, router, timestamp, sample, address => Matches(address, target), false);
+
+    private static NatResult Parse(string natJson, string hostsJson, string router, string timestamp, int sample,
+        Func<string, bool> contains, bool unfiltered)
     {
         var hosts = new Dictionary<string, (string Name, string Mac)>(StringComparer.Ordinal);
         bool missing = string.IsNullOrWhiteSpace(hostsJson);
@@ -171,15 +169,15 @@ public static class KeeneticNatCollector
             if (!IPv4(src, out _) || !IPv4(dst, out _)) { skipped++; continue; }
             hosts.TryGetValue(src, out var host);
             string snat = Field(n, "src-out"), dnat = Field(n, "dst-out");
-            bool s = Matches(src, target), d = Matches(dst, target);
-            bool st = Matches(snat, target), dt = Matches(dnat, target);
+            bool s = contains(src), d = contains(dst);
+            bool st = contains(snat), dt = contains(dnat);
             string direction = s && d ? "OFFICE_INTERNAL" : d ? "TO_OFFICE" : s ? "FROM_OFFICE" : st || dt ? "NAT_REFERENCE_REVIEW" : "NONE";
             var fields = new List<string>();
             if (d) fields.Add("DestinationIP"); if (s) fields.Add("SourceIP"); if (st) fields.Add("TranslatedSource"); if (dt) fields.Add("TranslatedDestination");
             rows.Add(new NatRow(timestamp, sample, router, host.Name ?? "", src, host.Mac ?? "",
                 Field(n, "sport", "source-port", "source_port", "src-port"), dst, Field(n, "dport", "destination-port", "destination_port", "dst-port"),
                 Field(n, "protocol", "proto", "type").ToUpperInvariant(), Field(n, "packets"), Field(n, "bytes"),
-                snat, dnat, Field(n, "sport-out"), Field(n, "dport-out"), d ? "YES" : "NO", direction, string.Join(";", fields)));
+                snat, dnat, Field(n, "sport-out"), Field(n, "dport-out"), unfiltered ? "UNFILTERED" : d ? "YES" : "NO", direction, string.Join(";", fields)));
         }
         if (candidates.Length > 0 && rows.Count == 0)
             throw new InvalidDataException(T("NAT entries exist, but IPv4 fields were not recognized.", "В NAT есть записи, но поля IPv4 не распознаны."));
@@ -190,7 +188,7 @@ public static class KeeneticNatCollector
         string subnet, int samples, int interval, string resultsRoot, IProgress<string>? progress, CancellationToken ct)
     {
         var uri = RouterUri(address, https);
-        var target = ParseTarget(subnet);
+        var target = NetworkFilters.Parse(subnet);
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password)) throw new ArgumentException(T("Enter username and password.", "Введите логин и пароль."));
         if (samples is < 1 or > 12 || interval is < 3 or > 60) throw new ArgumentOutOfRangeException(nameof(samples));
         using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true, CookieContainer = new CookieContainer(), UseProxy = false };
@@ -208,7 +206,7 @@ public static class KeeneticNatCollector
         {
             if (i > 1) await Task.Delay(TimeSpan.FromSeconds(interval), ct);
             var json = await Get(client, "/rci/show/ip/nat", ct, progress);
-            var parsed = Parse(json, hosts, address, DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture), i, target);
+            var parsed = Parse(json, hosts, address, DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture), i, target.Contains, target.IsEmpty);
             all.AddRange(parsed.Rows); skipped += parsed.Skipped; hostMissing |= parsed.HostnamesUnavailable;
             progress?.Report(T("Sample ", "Снимок ") + i + "/" + samples + ": " + parsed.Rows.Count);
         }
@@ -218,7 +216,7 @@ public static class KeeneticNatCollector
         string allPath = Path.Combine(folder, "01_All_Connections.csv");
         string targetPath = Path.Combine(folder, "02_Target_Connections.csv");
         WriteCsv(allPath, all, all);
-        var matching = all.Where(r => r.TargetMatch == "YES").ToArray();
+        var matching = all.Where(r => r.TargetMatch != "NO").ToArray();
         WriteCsv(targetPath, matching, all);
         WriteCsv(Path.Combine(folder, "05_Office_Related.csv"), all.Where(r => r.OfficeFields.Length != 0), all);
         return new NatReport(allPath, targetPath, all.Count, matching.Length, all.Count(r => r.OfficeFields.Length != 0), skipped, hostMissing);
