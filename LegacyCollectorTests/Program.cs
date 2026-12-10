@@ -76,7 +76,12 @@ try
         throw new Exception("Passive report scope incorrectly enabled TCP checks");
     }
     string central = Path.Combine(root, "flows.csv");
-    File.WriteAllText(central, "SourceIP,DestinationIP,Protocol\\n192.0.2.1,198.51.100.128,TCP\\n192.0.2.1,203.0.113.10,UDP\\n");
+    File.WriteAllLines(central, new[]
+    {
+        "SourceIP,DestinationIP,Protocol",
+        "192.0.2.1,198.51.100.128,TCP",
+        "192.0.2.1,203.0.113.10,UDP"
+    });
     Engine.SetTargetSubnet(filters.Text);
     if (CentralFlowImporter.ParseFile(central, CancellationToken.None).Target.Count != 1)
         throw new Exception("Imported flow filter failed");
