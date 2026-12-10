@@ -18,7 +18,9 @@
 
 </div>
 
-**Widgets test branch · 2.7.0-preview.2.** [Windows build and Portable EXE](https://github.com/KingProjects12/Observer-Control-Center/actions/runs/48482831791) · [Desktop placement instructions](docs/WIDGETS_PREVIEW_2.md).
+**Test build · 2.7.0-preview.3.** [Download the Windows x64 Portable EXE archive](https://github.com/KingProjects12/Observer-Control-Center/actions/runs/48533520730/artifacts/16400975204) · [Windows build and tests](https://github.com/KingProjects12/Observer-Control-Center/actions/runs/48533520730).
+
+In **Routers** or **Connections**, leave **Destination networks (IPv4 CIDR)** blank for all observed destinations. Enter one or more CIDRs separated by commas and select **Save filters** to reuse them in that module. Clear the field and save to remove the selection. Older reports remain available.
 
 <a id="using-observer-232"></a>
 
