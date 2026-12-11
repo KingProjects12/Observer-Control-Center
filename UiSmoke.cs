@@ -124,7 +124,7 @@ internal static class UiSmoke
                 Require(main.FindResource("CardGradient") is SolidColorBrush,"Signal surfaces are flat");
                 usingThemeGallery(main,before);
                 Require(main.ConsoleSmoke(), "three log columns and early warning retained after 350 events");
-                Require(main.WidgetSmoke(),"widget cards and preview version");
+                Require(main.WidgetSmoke(),"widget cards and stable version");
                 var island=windows.OfType<MiniIslandWindow>().Single();
                 island.SetOperation("NAT","12/39",true);
                 island.SetUpdateAvailable("vNext");

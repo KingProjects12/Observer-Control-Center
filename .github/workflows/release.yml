@@ -6,7 +6,7 @@ on:
     branches:
       - main
     paths:
-      - '.github/release-requests/public-v2.6.0.txt'
+      - '.github/release-requests/public-v2.7.0.txt'
   workflow_dispatch:
     inputs:
       version:
@@ -34,7 +34,7 @@ jobs:
             '${{ github.event.inputs.version }}'
           } elseif ($env:GITHUB_REF -eq 'refs/heads/main') {
             # One-time main-branch release, triggered only when its marker is first merged.
-            'v2.6.0'
+            'v2.7.0'
           } else {
             $env:GITHUB_REF_NAME
           }
@@ -54,6 +54,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Update tests failed' }
           dotnet run --project LegacyCollectorTests/LegacyCollectorTests.csproj --configuration Release
           if ($LASTEXITCODE -ne 0) { throw 'Legacy collector tests failed' }
+      - name: Widget layout tests
+        shell: pwsh
+        run: dotnet run --project Tests/Observer.WidgetTests.csproj --configuration Release
       - name: Publish self-contained EXE with icon
         shell: pwsh
         run: |
@@ -103,3 +106,15 @@ jobs:
             $installer.FullName "$($installer.FullName).sha256" `
             --target $env:GITHUB_SHA --title "Observer $tag" @releaseNotes @flags
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+  verify-published-upgrade:
+    needs: windows-release
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update the previous Portable through its Windows UI
+        shell: powershell
+        run: ./tools/Test-PublishedPortableUpgrade.ps1 -Repository $env:GITHUB_REPOSITORY -Previous v2.6.0 -Expected v2.7.0

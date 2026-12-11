@@ -7,7 +7,7 @@ namespace Observer.ControlCenter.Services;
 // Presentation resources and a non-sensitive per-user preference only.
 internal static class AppearanceTheme
 {
-    private const string RegistryPath = @"Software\KingProjects12\ObserverControlCenter.WidgetsPreview";
+    private const string RegistryPath = @"Software\KingProjects12\ObserverControlCenter";
     private static ResourceDictionary? _palette;
     internal static bool IsSignal => Current.Id=="signal";
     internal static ThemePreset Current {get;private set;}=ThemeCatalog.Get("classic");

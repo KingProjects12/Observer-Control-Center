@@ -19,7 +19,7 @@ public partial class App : Application
         }
         if (e.Args.Length > 0 && e.Args[0] == SelfUpdate.HelperArgument)
         {
-            try { if(GitHubReleaseClient.AppVersionText.Contains("-preview.",StringComparison.Ordinal)) throw new InvalidOperationException("Preview self-update disabled."); SelfUpdate.RunHelper(e.Args); }
+            try { SelfUpdate.RunHelper(e.Args); }
             catch (Exception ex) { MessageBox.Show(ex.Message, UiText.T("Observer · update error", "Observer · ошибка обновления"), MessageBoxButton.OK, MessageBoxImage.Error); }
             Shutdown();
             return;

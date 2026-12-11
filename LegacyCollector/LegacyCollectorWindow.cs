@@ -115,7 +115,7 @@ internal sealed class LegacyCollectorPanel : UserControl
     private string _operation="nat";
     private Window? DialogOwner=>Window.GetWindow(this);
     private string DialogTitle=>T("Observer · Network collector","Observer · Сбор данных");
-    private static string ProtocolPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter.WidgetsPreview","collector-protocol.txt");
+    private static string ProtocolPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter","collector-protocol.txt");
     private static bool LoadHttps(){try{return !File.Exists(ProtocolPath)||File.ReadAllText(ProtocolPath).Trim()!="http";}catch{return true;}}
     private void SaveProtocol(){if(_offline)return;try{Directory.CreateDirectory(Path.GetDirectoryName(ProtocolPath)!);File.WriteAllText(ProtocolPath,_https.IsChecked==true?"https":"http");}catch(IOException){}catch(UnauthorizedAccessException){}}
     internal void SetMode(string operation,bool? vpn=null)
@@ -196,7 +196,7 @@ internal sealed class LegacyCollectorPanel : UserControl
         advanced.Content=advancedFields;form.Children.Add(advanced);_natSettings=advanced;
         var periodRow=new WrapPanel{Margin=new Thickness(0,5,0,0)};periodRow.Children.Add(LabelFor(T("Traffic window","Период трафика")));
         _period=new ComboBox{Width=150,ItemsSource=new[]{T("3 minutes","3 минуты"),T("1 hour","1 час"),T("3 hours","3 часа"),T("24 hours","24 часа")},SelectedIndex=traffic?3:0};periodRow.Children.Add(_period);form.Children.Add(periodRow);_trafficSettings=periodRow;
-        void UpdateConnectionSummary(){_addressSummary.Text=T("Selected routers: ","Выбрано роутеров: ")+BatchNatCollector.Split(_address.Text).Distinct(StringComparer.OrdinalIgnoreCase).Count()+"  •  "+(_https.IsChecked==true?"HTTPS":"HTTP")+"  •  VPN "+(_vpn.IsChecked==true?"ON":"OFF")+"  •  "+_target.Text;}
+        void UpdateConnectionSummary(){_addressSummary.Text=T("Selected routers: ","Выбрано роутеров: ")+BatchNatCollector.Split(_address.Text).Distinct(StringComparer.OrdinalIgnoreCase).Count()+"  •  "+(_https.IsChecked==true?"HTTPS":"HTTP")+"  •  VPN "+(_vpn.IsChecked==true?"ON":"OFF")+(string.IsNullOrWhiteSpace(_target.Text) ? "" : "  •  "+_target.Text.Trim());}
         _address.TextChanged+=(_,_)=>UpdateConnectionSummary();_target.Input.TextChanged+=(_,_)=>UpdateConnectionSummary();_vpn.Checked+=(_,_)=>UpdateConnectionSummary();_vpn.Unchecked+=(_,_)=>UpdateConnectionSummary();
         _https.Checked+=(_,_)=>{UpdateConnectionSummary();SaveProtocol();};_https.Unchecked+=(_,_)=>{UpdateConnectionSummary();SaveProtocol();};UpdateConnectionSummary();
         Group("Collection", "Сбор данных", "Choose a collection operation.", "Выберите операцию сбора.");

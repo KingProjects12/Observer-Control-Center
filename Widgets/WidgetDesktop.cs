@@ -10,7 +10,7 @@ internal sealed class WidgetDesktop : IDisposable
     internal const double Cell=166, Gap=8;
     private readonly MainWindow _main;
     private readonly Dictionary<Guid,(Window Window,WidgetCard Card)> _windows=new();
-    private readonly string _path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter.WidgetsPreview","widgets.json");
+    private readonly string _path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter","widgets.json");
     internal WidgetLayout Layout {get;private set;}
     private bool _editing;
     internal static Rect Area=>SystemParameters.WorkArea;

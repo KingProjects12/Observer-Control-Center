@@ -68,7 +68,7 @@ public partial class MainWindow
             case WidgetKind.Log:
                 value=_consoleItems.Count.ToString();detail=T("Session events","События сессии");extra=string.Join("\n",_consoleItems.TakeLast(3).Select(e=>e.Time+" "+e.Category+" "+(e.Message.Length>90?e.Message[..90]+"…":e.Message)));break;
             case WidgetKind.Updates:
-                value=GitHubReleaseClient.AppVersionText;detail=T("Preview · manual builds","Preview · ручные сборки");break;
+                value=GitHubReleaseClient.AppVersionText;detail=_updateMessage;break;
         }
         return new WidgetReading(WidgetDesktop.Title(kind),value,detail,extra,progress,busy);
     }
@@ -96,6 +96,6 @@ public partial class MainWindow
         }
         var editor=new WidgetEditorWindow(new WidgetLayout(),ReadWidget);
         editor.Measure(new Size(1100,700));editor.Arrange(new Rect(0,0,1100,700));editor.Close();
-        return ReadWidget(WidgetKind.Updates).Value=="2.7.0-preview.3";
+        return ReadWidget(WidgetKind.Updates).Value=="2.7.0";
     }
 }

@@ -4,7 +4,7 @@ public static class ReportLocator
 {
     public static readonly string ResultsRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "KeeneticObserver.WidgetsPreview", "Results");
+        "KeeneticObserver", "Results");
 
     public static string? FindLatest(string glob)
     {

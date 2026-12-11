@@ -1,7 +1,7 @@
-name: Windows build, update tests and preview artifact
+name: Windows build, update tests and portable artifact
 on:
   push:
-    branches: [main, 2.7.0-widgets-test]
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
             throw "Invalid Windows ICO header"
           }
           Write-Host "App icon OK ($($b.Length) bytes)"
-      - name: Publish self-contained preview EXE
+      - name: Publish self-contained Portable EXE
         shell: pwsh
         run: |
           dotnet publish Observer.ControlCenter.csproj -c Release -r win-x64 --self-contained true `
@@ -48,7 +48,7 @@ jobs:
             -p:DebugType=None -p:DebugSymbols=false `
             "-p:ObserverUpdateRepo=$env:GITHUB_REPOSITORY" -o dist
           if ($LASTEXITCODE -ne 0) { throw "publish failed" }
-          if (!(Test-Path 'dist/Observer.ControlCenter.exe')) { throw "Missing preview EXE" }
+          if (!(Test-Path 'dist/Observer.ControlCenter.exe')) { throw "Missing Portable EXE" }
       - name: Offline WPF smoke test (English and Russian)
         shell: pwsh
         run: ./tools/Run-UiSmoke.ps1
@@ -69,7 +69,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Observer-widgets-2.7.0-preview.3-win-x64
+          name: Observer-2.7.0-win-x64
           path: |
             dist/Observer.ControlCenter.exe
             dist/Observer.ControlCenter.exe.sha256

@@ -14,7 +14,7 @@ public static class UiText
         {
             try
             {
-                using var key = Registry.CurrentUser.OpenSubKey(@"Software\KingProjects12\ObserverControlCenter.WidgetsPreview");
+                using var key = Registry.CurrentUser.OpenSubKey(@"Software\KingProjects12\ObserverControlCenter");
                 language = key?.GetValue("Language") as string;
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { }
@@ -70,7 +70,7 @@ public static class UiText
         int a = notes.IndexOf(en, StringComparison.Ordinal), b = notes.IndexOf(ru, StringComparison.Ordinal);
         return a >= 0 && b > a ? (russian ? notes[(b + ru.Length)..] : notes[(a + en.Length)..b]).Trim() : notes;
     }
-    public static string X001 => T("Observer Control Center — Preview", "Observer Control Center — Предпросмотр");
+    public static string X001 => "Observer Control Center";
     public static string X002 => T("  Control Center", "  Центр управления");
     public static string SettingsLabel => T("Settings","Настройки");
     public static string X003 => T("  BLACK GLASS", "  ЧЁРНОЕ СТЕКЛО");

@@ -18,7 +18,7 @@
 
 </div>
 
-**Тестовая сборка · 2.7.0-preview.3.** [Скачать архив с Portable EXE для Windows x64](https://github.com/KingProjects12/Observer-Control-Center/actions/runs/48533520730/artifacts/16400975204) · [Сборка и тесты Windows](https://github.com/KingProjects12/Observer-Control-Center/actions/runs/48533520730).
+**Observer 2.7.0** · [Portable EXE](https://github.com/KingProjects12/Observer-Control-Center/releases/download/v2.7.0/Observer.ControlCenter.exe)
 
 В разделах **Роутеры** и **Соединения** пустое поле **Сети назначения (IPv4 CIDR)** показывает все наблюдаемые назначения. Введите одну или несколько сетей через запятую и нажмите **Сохранить фильтры**, чтобы использовать их при следующем запуске. Каждый раздел запоминает свой список. Чтобы снять фильтры, очистите поле и сохраните его.
 

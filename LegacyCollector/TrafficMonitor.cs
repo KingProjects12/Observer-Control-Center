@@ -40,7 +40,7 @@ namespace KeeneticObserver
             Uri initialUri = Engine.ParseRouterUri(routerIp, https);
             if (remoteVpnMode) RemoteVpn.RequirePrivateTarget(initialUri);
             string stamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture);
-            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KeeneticObserver.WidgetsPreview", "Results");
+            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KeeneticObserver", "Results");
             string folder = Path.Combine(root, "TRAFFIC_Router_" + routerIp.Replace('.', '_').Replace(':', '_') + "_" + stamp);
             if (Directory.Exists(folder)) folder += "_" + Guid.NewGuid().ToString("N").Substring(0, 5);
             Directory.CreateDirectory(folder);

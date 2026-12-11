@@ -13,7 +13,7 @@ public sealed class UpdateSettings
 public static class UpdateSettingsStore
 {
     public static string PathOnDisk => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ObserverControlCenter.WidgetsPreview", "update-settings.json");
+        "ObserverControlCenter", "update-settings.json");
 
     public static string EmbeddedRepository => typeof(UpdateSettingsStore).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>()
