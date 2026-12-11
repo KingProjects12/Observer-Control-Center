@@ -1,0 +1,14 @@
+name: Verify published portable upgrade
+on:
+  push:
+    branches: ["verify/portable-upgrade-2.7.0"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./tools/Test-PublishedPortableUpgrade.ps1 -Repository $env:GITHUB_REPOSITORY -Previous v2.6.0 -Expected v2.7.0
