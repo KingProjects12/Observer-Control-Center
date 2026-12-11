@@ -1,0 +1,1 @@
+Publish Observer 2.7.0 after the successful Windows verification of 0a97635e0898ff2ae92ca6f06e0665c68cc1ec25 (run 48874875759).
