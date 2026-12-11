@@ -57,27 +57,7 @@ do {
     if (!$confirmed -and (Get-FileHash $exe).Hash -eq $expectedHash) {
         $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
         $helpers = Get-CimInstance Win32_Process -Filter "Name='Observer.ControlCenter.exe'" | Where-Object {
-            $_.ExecutablePath -and $_.ExecutablePath -match ('^' + [regex]::Escape($tempRoot) + '\\ObserverUpdate-[a-f0-9]{32}\\helper\\Observer\.ControlCenter\.exe
-    Start-Sleep -Milliseconds 500
-} while ((Get-Date) -lt $end)
-if (!$new) {
-    Write-Host "After helper: installed version $((Get-Item $exe).VersionInfo.ProductVersion), SHA-256 $((Get-FileHash $exe).Hash); expected $expectedHash"
-    Get-ChildItem $dir | Select-Object Name,Length | Out-Host
-    Get-CimInstance Win32_Process -Filter "Name='Observer.ControlCenter.exe'" | Select-Object ProcessId,ExecutablePath | Out-Host
-    foreach ($win in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)) {
-        Write-Host "Window: $($win.Current.Name) class $($win.Current.ClassName)"
-        if ($win.Current.ClassName -eq '#32770') {
-            foreach ($item in $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)) { Write-Host "Dialog: $($item.Current.Name)" }
-        }
-    }
-    throw 'Updated application did not relaunch'
-}
-$null = WaitControl $new.Id 'BtnUpdates'
-if ((Get-FileHash $exe).Hash -ne $expectedHash) { throw 'Installed file hash mismatch' }
-if ((Get-Item $exe).VersionInfo.ProductVersion.Split('+')[0] -ne $Expected.TrimStart('v')) { throw 'Installed version mismatch' }
-Write-Host "Confirmed replacement and relaunch of $Expected SHA-256 $expectedHash"
-$new.CloseMainWindow() | Out-Null
-)
+            $_.ExecutablePath -and $_.ExecutablePath -match ('^' + [regex]::Escape($tempRoot) + '\\ObserverUpdate-[a-f0-9]{32}\\helper\\Observer\.ControlCenter\.exe$')
         }
         foreach ($helper in $helpers) {
             if ((Get-FileHash $helper.ExecutablePath).Hash -ne $oldHash) { continue }
