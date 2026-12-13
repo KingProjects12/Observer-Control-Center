@@ -1,0 +1,96 @@
+"""Desktop acceptance check. Run only on an isolated GitHub-hosted Windows runner."""
+import argparse, ctypes, json, os, pathlib, subprocess, time, uuid
+from ctypes import wintypes
+from PIL import ImageGrab
+from pywinauto import Desktop, mouse, keyboard
+
+def until(read, description, seconds=16):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = read()
+        if value:
+            return value
+        time.sleep(.12)
+    raise AssertionError(description)
+
+parser = argparse.ArgumentParser()
+parser.add_argument("exe", type=pathlib.Path)
+parser.add_argument("profile")
+args = parser.parse_args()
+assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+profile = pathlib.Path(os.environ["LOCALAPPDATA"]) / args.profile
+profile.mkdir(exist_ok=True)
+layout = profile / "widgets.json"
+assert not layout.exists()
+ids = [str(uuid.uuid4()) for _ in range(2)]
+widgets = [dict(Id=i, Kind=k, MonitorId="primary", Column=col, Row=0,
+                Size=dict(Columns=cols, Rows=1), Appearance=dict(Animations=False))
+           for i,k,col,cols in [(ids[0],0,0,2),(ids[1],4,2,1)]]
+layout.write_text(json.dumps(dict(SchemaVersion=1, Widgets=widgets)))
+out = pathlib.Path("widget-evidence")
+out.mkdir(exist_ok=True)
+ui = Desktop(backend="win32")
+u = ctypes.windll.user32
+
+def start():
+    proc = subprocess.Popen([str(args.exe.resolve())])
+    wins = lambda: ui.windows(process=proc.pid, visible_only=True)
+    main = until(lambda: next((w for w in wins() if "Observer Control Center" in w.window_text()), None), "main window")
+    until(lambda: len(wins()) >= 3, "desktop cards")
+    main.minimize()
+    card = until(lambda: next((w for w in wins() if w.handle != main.handle and w.rectangle().width() > w.rectangle().height()*1.8 and w.rectangle().height()>90),None), "router card")
+    return proc, main, card
+def position():
+    w = next(x for x in json.loads(layout.read_text(encoding="utf-8-sig"))["Widgets"] if x["Id"].lower()==ids[0])
+    return w["Column"],w["Row"]
+def snap(card, name):
+    r=card.rectangle()
+    ImageGrab.grab(bbox=(r.left,r.top,r.right,r.bottom)).save(out/name)
+def guide(proc):
+    return [w for w in ui.windows(process=proc.pid) if w.is_visible() and w.rectangle().width() >= u.GetSystemMetrics(0)*.85 and w.rectangle().height() >= u.GetSystemMetrics(1)*.8 and not w.window_text()]
+def drag(dx,dy,steps,cancel=False):
+    r=card.rectangle()
+    x,y=r.left+int(cell*.3),r.top+int(cell*.3)
+    mouse.press(coords=(x,y))
+    try:
+        for n in range(1,steps+1):
+            mouse.move(coords=(x+round(dx*cell*n/steps),y+round(dy*cell*n/steps)))
+            time.sleep(.025)
+        until(lambda:guide(proc),"placement grid visible")
+        if cancel: keyboard.send_keys("{ESC}")
+    finally:
+        mouse.release(coords=(x+round(dx*cell),y+round(dy*cell)))
+    until(lambda:not guide(proc),"placement grid dismissed")
+    time.sleep(.25)
+proc,main,card = start()
+r=card.rectangle()
+cell=r.width()*166/324
+print("Primary desktop",u.GetSystemMetrics(0),u.GetSystemMetrics(1),"dpi",u.GetDpiForWindow(card.handle),"monitors",u.GetSystemMetrics(80),flush=True)
+snap(card,"routers.png")
+drag(0,1,12)
+assert position()==(0,1),position()
+print("PASS slow drag",flush=True)
+drag(1,0,1)
+assert position()==(1,1),position()
+print("PASS fast drag",flush=True)
+drag(1,0,5,True)
+assert position()==(1,1),position()
+assert abs(card.rectangle().left-(r.left+cell))<3
+print("PASS Escape",flush=True)
+drag(1,-1,8)
+col,row=position()
+assert not (row==0 and col<=2<col+2)
+print("PASS occupied target",position(),flush=True)
+point=(u.GetSystemMetrics(0)-60,u.GetSystemMetrics(1)//2)
+owner=ui.from_point(*point)
+assert owner.process_id()!=proc.pid,"desktop covered by application"
+mouse.click(coords=point)
+print("PASS ordinary desktop click",flush=True)
+before=card.rectangle()
+main.close()
+proc.wait(timeout=15)
+proc,main,card=start()
+assert position()==(col,row) and abs(card.rectangle().left-before.left)<2 and abs(card.rectangle().top-before.top)<2
+print("PASS full restart",flush=True)
+main.close()
+proc.wait(timeout=15)
