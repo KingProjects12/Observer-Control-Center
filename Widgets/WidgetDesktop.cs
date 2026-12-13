@@ -10,7 +10,7 @@ internal sealed class WidgetDesktop : IDisposable
     internal const double Cell=166, Gap=8;
     private readonly MainWindow _main;
     private readonly Dictionary<Guid,(Window Window,WidgetCard Card)> _windows=new();
-    private readonly string _path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter","widgets.json");
+    private readonly string _path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter.DesktopPreview","widgets.json");
     internal WidgetLayout Layout {get;private set;}
     private bool _editing;
     internal static Rect Area=>SystemParameters.WorkArea;
@@ -45,10 +45,32 @@ internal sealed class WidgetDesktop : IDisposable
     private void Create(WidgetInstance w)
     {
         var card=new WidgetCard(w,_main.WidgetCommand);
-        var win=new Window{WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,ShowActivated=false,Topmost=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=Area.Left+w.Column*Cell+Gap/2,Top=Area.Top+w.Row*Cell+Gap/2,Width=w.Size.Columns*Cell-Gap,Height=w.Size.Rows*Cell-Gap,Content=card};
+        var win=new Window{Title=Title(w.Kind),WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,ShowActivated=false,Topmost=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=Area.Left+w.Column*Cell+Gap/2,Top=Area.Top+w.Row*Cell+Gap/2,Width=w.Size.Columns*Cell-Gap,Height=w.Size.Rows*Cell-Gap,Content=card};
         var menu=new ContextMenu();
         void Item(string text,Action action){var item=new MenuItem{Header=text};item.Click+=(_,_)=>action();menu.Items.Add(item);}
         Item(UiText.T("Configure widget…","Настроить виджет…"),()=>Configure(w,win));
+        var sizes = new MenuItem { Header = UiText.T("Size", "Размер") };
+        foreach (var size in WidgetSize.Choices)
+        {
+            var item = new MenuItem { Header = $"{size.Columns} × {size.Rows}" };
+            sizes.Items.Add(item);
+            menu.Opened += (_, _) => {
+                item.IsChecked = w.Size == size;
+                item.IsEnabled = !w.Locked && WidgetGrid.CanPlace(w with { Size=size }, Layout.Widgets, Columns, Rows);
+            };
+            item.Click += (_, _) => {
+                if (WidgetGrid.TryMove(w,w.Column,w.Row,size,w.MonitorId,Layout.Widgets,Columns,Rows,out var resized)) Replace(resized);
+            };
+        }
+        menu.Items.Add(sizes);
+        var opacity = new MenuItem { Header = UiText.T("Opacity", "Непрозрачность") };
+        foreach (var percent in new[] { 55, 70, 85, 100 })
+        {
+            var item = new MenuItem { Header = $"{percent}%", IsChecked = w.Appearance.Opacity == percent };
+            item.Click += (_, _) => Replace(w with { Appearance = w.Appearance with { Opacity = percent } });
+            opacity.Items.Add(item);
+        }
+        menu.Items.Add(opacity);
         Item(UiText.T("Edit layout / size…","Изменить размещение / размер…"),Edit);
         Item(UiText.T("Lock / unlock position","Закрепить / открепить"),()=>Replace(w with{Locked=!w.Locked}));
         Item(UiText.T("Remove widget","Удалить виджет"),()=>{Layout.Widgets.RemoveAll(x=>x.Id==w.Id);Persist();Restore();});
@@ -77,7 +99,16 @@ internal sealed class WidgetDesktop : IDisposable
         var dialog=new WidgetOptionsWindow(w,_main.ReadWidget(w.Kind)){Owner=owner};
         if(dialog.ShowDialog()==true)Replace(dialog.Result);
     }
-    private void Replace(WidgetInstance w){int i=Layout.Widgets.FindIndex(x=>x.Id==w.Id);if(i>=0){Layout.Widgets[i]=w;Persist();Restore();}}
+    private void Replace(WidgetInstance w)
+    {
+        var i = Layout.Widgets.FindIndex(x => x.Id == w.Id);
+        if (i < 0) return;
+        var updated = Layout with { Widgets = Layout.Widgets.ToList() };
+        updated.Widgets[i] = w;
+        if (!Persist(updated)) return;
+        Layout = updated;
+        Restore();
+    }
     private bool Persist(WidgetLayout? updated = null)
     {
         try{WidgetLayoutStore.Save(_path,updated ?? Layout); return true;}

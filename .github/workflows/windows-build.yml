@@ -1,8 +1,7 @@
-name: Windows build, update tests and portable artifact
+name: Desktop widgets preview for Windows x64
 on:
   push:
-    branches: [main]
-  pull_request:
+    branches: ['widgets/desktop-2.7.1-preview.1']
 permissions:
   contents: read
 jobs:
@@ -52,28 +51,38 @@ jobs:
       - name: Offline WPF smoke test (English and Russian)
         shell: pwsh
         run: ./tools/Run-UiSmoke.ps1
-      - name: Build Windows installer (per-user, no administrator rights)
+      - name: Hash the Portable EXE
         shell: pwsh
         run: |
-          [xml]$project = Get-Content 'Observer.ControlCenter.csproj' -Raw
-          $v = $project.Project.PropertyGroup.Version
-          ./tools/Build-Installer.ps1 -Version $v -InstallInno
-      - name: Validate installer and portable download hashes
-        shell: pwsh
-        run: |
-          $files = @('dist/Observer.ControlCenter.exe') + @(Get-ChildItem 'dist/Observer-Control-Center-Setup-*.exe' | Select-Object -ExpandProperty FullName)
-          if ($files.Count -ne 2) { throw 'Expected one portable EXE and one installer EXE' }
-          foreach ($file in $files) {
-            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $([IO.Path]::GetFileName($file))" | Set-Content -Path "$file.sha256" -Encoding ascii
-          }
+          $hash = (Get-FileHash dist/Observer.ControlCenter.exe).Hash.ToLowerInvariant()
+          "$hash  Observer.ControlCenter.exe" | Set-Content dist/Observer.ControlCenter.exe.sha256 -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: Observer-2.7.0-win-x64
+          name: Observer-2.7.1-preview.1-Portable-win-x64
           path: |
             dist/Observer.ControlCenter.exe
             dist/Observer.ControlCenter.exe.sha256
-            dist/Observer-Control-Center-Setup-*.exe
-            dist/Observer-Control-Center-Setup-*.exe.sha256
           if-no-files-found: error
-          retention-days: 30
+  desktop:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Observer-2.7.1-preview.1-Portable-win-x64
+          path: dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exercise the Portable EXE on the desktop
+        shell: pwsh
+        run: |
+          pip install pywinauto pillow
+          python tools/test_widget_desktop.py dist/Observer.ControlCenter.exe ObserverControlCenter.DesktopPreview
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Desktop-widget-screenshot
+          path: widget-evidence/*.png
+          if-no-files-found: error

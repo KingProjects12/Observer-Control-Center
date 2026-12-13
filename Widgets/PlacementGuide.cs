@@ -44,9 +44,9 @@ internal sealed class PlacementGuide : Window
 
     private sealed class GridDrawing : FrameworkElement
     {
-        private readonly Pen _edge = new(new SolidColorBrush(Color.FromArgb(76, 210, 222, 236)), 1);
-        private readonly Brush _fill = new SolidColorBrush(Color.FromArgb(16, 120, 136, 160));
-        private readonly Pen _selected = new(Brushes.LightSkyBlue, 3);
+        private readonly Pen _edge = new(new SolidColorBrush(Color.FromArgb(48, 210, 222, 236)), 1);
+        private readonly Brush _fill = new SolidColorBrush(Color.FromArgb(12, 120, 136, 160));
+        private readonly Pen _selected = new(Brushes.LightSkyBlue, 2);
         private readonly Brush _highlight = new SolidColorBrush(Color.FromArgb(52, 112, 192, 255));
         private WidgetInstance? _target;
 

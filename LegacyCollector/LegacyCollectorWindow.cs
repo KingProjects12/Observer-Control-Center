@@ -115,7 +115,7 @@ internal sealed class LegacyCollectorPanel : UserControl
     private string _operation="nat";
     private Window? DialogOwner=>Window.GetWindow(this);
     private string DialogTitle=>T("Observer · Network collector","Observer · Сбор данных");
-    private static string ProtocolPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter","collector-protocol.txt");
+    private static string ProtocolPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter.DesktopPreview","collector-protocol.txt");
     private static bool LoadHttps(){try{return !File.Exists(ProtocolPath)||File.ReadAllText(ProtocolPath).Trim()!="http";}catch{return true;}}
     private void SaveProtocol(){if(_offline)return;try{Directory.CreateDirectory(Path.GetDirectoryName(ProtocolPath)!);File.WriteAllText(ProtocolPath,_https.IsChecked==true?"https":"http");}catch(IOException){}catch(UnauthorizedAccessException){}}
     internal void SetMode(string operation,bool? vpn=null)

@@ -11,7 +11,7 @@ internal sealed class NetworkFilterEditor : StackPanel
     internal string Text { get => Input.Text; set => Input.Text = value; }
 
     private static readonly string SettingsDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ObserverControlCenter");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ObserverControlCenter.DesktopPreview");
     internal static string NatPath => Path.Combine(SettingsDirectory, "nat-network-filters.txt");
     internal static string AnalysisPath => Path.Combine(SettingsDirectory, "analysis-network-filters.txt");
 

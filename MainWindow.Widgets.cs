@@ -52,7 +52,10 @@ public partial class MainWindow
         switch(kind)
         {
             case WidgetKind.Routers:
-                if(has){value=c!.Processed+"/"+c.RouterCount;detail=T("Processed / requested","Обработано / запрошено");extra=T("Failed: ","Ошибок: ")+c.FailedCount+" · "+T("Partial: ","Частично: ")+c.PartialCount;}break;
+                busy = c?.IsNatRunning == true;
+                value = T("Ready", "Готово");
+                detail = T("No collection yet", "Сбор ещё не запускался");
+                if(has){value=c!.Processed+" / "+c.RouterCount;detail=busy ? T("Collecting snapshots","Идёт сбор снимков") : T("Routers processed","Обработано роутеров");extra=T("Failed: ","Ошибок: ")+c.FailedCount+" · "+T("Partial: ","Частично: ")+c.PartialCount;progress=busy?(double)c.Processed/c.RouterCount:null;}break;
             case WidgetKind.Collection:
                 value=busy?T("Running","В процессе"):T("Ready","Готово");detail=_islandOperation;extra=_islandDetail;
                 if(c?.IsNatRunning==true&&c.RouterCount>0){progress=(double)c.Processed/c.RouterCount;value=c.Processed+"/"+c.RouterCount;}break;
@@ -96,6 +99,6 @@ public partial class MainWindow
         }
         var editor=new WidgetEditorWindow(new WidgetLayout(),ReadWidget);
         editor.Measure(new Size(1100,700));editor.Arrange(new Rect(0,0,1100,700));editor.Close();
-        return ReadWidget(WidgetKind.Updates).Value=="2.7.0";
+        return ReadWidget(WidgetKind.Updates).Value=="2.7.1-preview.1";
     }
 }

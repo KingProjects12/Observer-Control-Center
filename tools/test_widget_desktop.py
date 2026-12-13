@@ -94,3 +94,31 @@ assert position()==(col,row) and abs(card.rectangle().left-before.left)<2 and ab
 print("PASS full restart",flush=True)
 main.close()
 proc.wait(timeout=15)
+
+if args.profile.endswith(".DesktopPreview"):
+    proc,main,card=start()
+    automation=Desktop(backend="uia")
+    def menu_item(label):
+        for window in automation.windows(process=proc.pid):
+            for item in window.descendants(control_type="MenuItem"):
+                if item.window_text()==label and item.is_visible():
+                    return item
+    def change(parent,child):
+        global card
+        r=card.rectangle()
+        mouse.click(button="right",coords=(r.left+28,r.top+28))
+        item=until(lambda: menu_item(parent),"widget menu "+parent)
+        item.move_mouse_input()
+        sub=until(lambda: menu_item(child),"widget menu "+child)
+        sub.click_input()
+        time.sleep(.4)
+        card=until(lambda:next((w for w in ui.windows(process=proc.pid) if w.window_text()=="Routers"),None),"restored router card")
+    def state():
+        return next(x for x in json.loads(layout.read_text())["Widgets"] if x["Id"].lower()==ids[0])
+    change("Opacity","70%")
+    assert state()["Appearance"]["Opacity"]==70
+    change("Size","1 × 1")
+    assert state()["Size"]=={"Columns":1,"Rows":1}
+    print("PASS direct opacity and resize",flush=True)
+    main.close()
+    proc.wait(timeout=15)

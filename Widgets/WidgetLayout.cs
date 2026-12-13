@@ -7,6 +7,7 @@ public enum PanelPlacement { Main, Widget, Both, Hidden }
 
 public readonly record struct WidgetSize(int Columns, int Rows)
 {
+    internal static readonly WidgetSize[] Choices = {new(1,1),new(2,1),new(1,2),new(2,2),new(3,2),new(2,3)};
     public bool IsSupported => (Columns, Rows) is
         (1, 1) or (2, 1) or (1, 2) or (2, 2) or (3, 2) or (2, 3);
 }
