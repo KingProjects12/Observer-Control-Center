@@ -87,7 +87,7 @@ internal sealed class DesktopPlacement
             if (Math.Abs(offset.X) < SystemParameters.MinimumHorizontalDragDistance &&
                 Math.Abs(offset.Y) < SystemParameters.MinimumVerticalDragDistance) return;
             _guide = new PlacementGuide();
-            _guide.Show();
+            _guide.ShowBehind(_window);
         }
         Preview(offset);
         e.Handled = true;

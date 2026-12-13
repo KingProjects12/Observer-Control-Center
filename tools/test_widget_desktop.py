@@ -1,5 +1,7 @@
 """Desktop acceptance check. Run only on an isolated GitHub-hosted Windows runner."""
 import argparse, ctypes, json, os, pathlib, subprocess, time, uuid
+import sys
+sys.stdout.reconfigure(encoding='utf-8')
 from ctypes import wintypes
 from PIL import ImageGrab
 from pywinauto import Desktop, mouse, keyboard
@@ -18,13 +20,17 @@ parser.add_argument("exe", type=pathlib.Path)
 parser.add_argument("profile")
 args = parser.parse_args()
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+if args.profile.endswith(".DesktopPreview"):
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Software\\KingProjects12\\"+args.profile) as key:
+        winreg.SetValueEx(key,"Language",0,winreg.REG_SZ,"russian")
 profile = pathlib.Path(os.environ["LOCALAPPDATA"]) / args.profile
 profile.mkdir(exist_ok=True)
 layout = profile / "widgets.json"
 assert not layout.exists()
 ids = [str(uuid.uuid4()) for _ in range(2)]
 widgets = [dict(Id=i, Kind=k, MonitorId="primary", Column=col, Row=0,
-                Size=dict(Columns=cols, Rows=1), Appearance=dict(Animations=False))
+                Size=dict(Columns=cols, Rows=1), Appearance=dict(Animations=False,Opacity=100))
            for i,k,col,cols in [(ids[0],0,0,2),(ids[1],4,2,1)]]
 layout.write_text(json.dumps(dict(SchemaVersion=1, Widgets=widgets)))
 out = pathlib.Path("widget-evidence")
@@ -56,16 +62,30 @@ def drag(dx,dy,steps,cancel=False):
         for n in range(1,steps+1):
             mouse.move(coords=(x+round(dx*cell*n/steps),y+round(dy*cell*n/steps)))
             time.sleep(.025)
+            if steps==12 and n==8:
+                until(lambda: guide(proc), "grid during drag")
+                time.sleep(.15)
+                ImageGrab.grab().save(out/"drag.png")
+                if args.profile.endswith(".DesktopPreview"):
+                    hwnd = card.handle
+                    guide_hwnd = guide(proc)[0].handle
+                    while hwnd and hwnd != guide_hwnd:
+                        hwnd = u.GetWindow(hwnd, 2)  # GW_HWNDNEXT, lower in Z order
+                    assert hwnd==guide_hwnd,"guide must stay below the dragged card"
         until(lambda:guide(proc),"placement grid visible")
         if cancel: keyboard.send_keys("{ESC}")
     finally:
         mouse.release(coords=(x+round(dx*cell),y+round(dy*cell)))
     until(lambda:not guide(proc),"placement grid dismissed")
     time.sleep(.25)
+for window in ui.windows():
+    if window.class_name() in {"CASCADIA_HOSTING_WINDOW_CLASS","ConsoleWindowClass"}:
+        window.minimize()
 proc,main,card = start()
 r=card.rectangle()
 cell=r.width()*166/324
 print("Primary desktop",u.GetSystemMetrics(0),u.GetSystemMetrics(1),"dpi",u.GetDpiForWindow(card.handle),"monitors",u.GetSystemMetrics(80),flush=True)
+time.sleep(.7)
 snap(card,"routers.png")
 drag(0,1,12)
 assert position()==(0,1),position()
@@ -109,15 +129,15 @@ if args.profile.endswith(".DesktopPreview"):
         mouse.click(button="right",coords=(r.left+28,r.top+28))
         item=until(lambda: menu_item(parent),"widget menu "+parent)
         item.move_mouse_input()
-        sub=until(lambda: menu_item(child),"widget menu "+child)
-        sub.click_input()
+        child_item=until(lambda:menu_item(child), "submenu option "+child)
+        child_item.click_input()
         time.sleep(.4)
-        card=until(lambda:next((w for w in ui.windows(process=proc.pid) if w.window_text()=="Routers"),None),"restored router card")
+        card=until(lambda:next((w for w in ui.windows(process=proc.pid) if w.window_text()=="Роутеры"),None),"restored router card")
     def state():
         return next(x for x in json.loads(layout.read_text())["Widgets"] if x["Id"].lower()==ids[0])
-    change("Opacity","70%")
-    assert state()["Appearance"]["Opacity"]==70
-    change("Size","1 × 1")
+    change("Непрозрачность","70%")
+    assert state()["Appearance"]["Opacity"]==70, state()
+    change("Размер","1 × 1")
     assert state()["Size"]=={"Columns":1,"Rows":1}
     print("PASS direct opacity and resize",flush=True)
     main.close()

@@ -20,7 +20,7 @@ internal sealed class PlacementGuide : Window
         ShowActivated = false;
         Focusable = false;
         IsHitTestVisible = false;
-        Topmost = true;
+        Topmost = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = area.Left;
         Top = area.Top;
@@ -39,6 +39,17 @@ internal sealed class PlacementGuide : Window
     private static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
     private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+
+    [DllImport("user32.dll", SetLastError=true)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+    internal void ShowBehind(Window card)
+    {
+        Show();
+        const uint keepSize = 0x0001, keepPosition = 0x0002, noActivate = 0x0010;
+        SetWindowPos(new WindowInteropHelper(this).Handle, new WindowInteropHelper(card).Handle,
+            0, 0, 0, 0, keepSize | keepPosition | noActivate);
+    }
 
     internal void Mark(WidgetInstance? target) => _drawing.Mark(target);
 
