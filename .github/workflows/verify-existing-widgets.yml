@@ -1,0 +1,30 @@
+name: Verify existing widget Portable
+on:
+  push:
+    branches: ['verify/widgets-2.7.1-desktop']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Observer-2.7.1-preview.1-Portable-win-x64
+          run-id: 49181204743
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - shell: pwsh
+        run: |
+          pip install pywinauto pillow
+          python tools/test_widget_desktop.py dist/Observer.ControlCenter.exe ObserverControlCenter.DesktopPreview
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Desktop-widget-screenshot
+          path: widget-evidence/*.png

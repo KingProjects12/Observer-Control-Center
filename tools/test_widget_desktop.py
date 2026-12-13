@@ -18,13 +18,17 @@ parser.add_argument("exe", type=pathlib.Path)
 parser.add_argument("profile")
 args = parser.parse_args()
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+if args.profile.endswith(".DesktopPreview"):
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, "Software\\KingProjects12\\"+args.profile) as key:
+        winreg.SetValueEx(key,"Language",0,winreg.REG_SZ,"russian")
 profile = pathlib.Path(os.environ["LOCALAPPDATA"]) / args.profile
 profile.mkdir(exist_ok=True)
 layout = profile / "widgets.json"
 assert not layout.exists()
 ids = [str(uuid.uuid4()) for _ in range(2)]
 widgets = [dict(Id=i, Kind=k, MonitorId="primary", Column=col, Row=0,
-                Size=dict(Columns=cols, Rows=1), Appearance=dict(Animations=False))
+                Size=dict(Columns=cols, Rows=1), Appearance=dict(Animations=False,Opacity=100))
            for i,k,col,cols in [(ids[0],0,0,2),(ids[1],4,2,1)]]
 layout.write_text(json.dumps(dict(SchemaVersion=1, Widgets=widgets)))
 out = pathlib.Path("widget-evidence")
@@ -66,6 +70,7 @@ proc,main,card = start()
 r=card.rectangle()
 cell=r.width()*166/324
 print("Primary desktop",u.GetSystemMetrics(0),u.GetSystemMetrics(1),"dpi",u.GetDpiForWindow(card.handle),"monitors",u.GetSystemMetrics(80),flush=True)
+time.sleep(.7)
 snap(card,"routers.png")
 drag(0,1,12)
 assert position()==(0,1),position()
@@ -108,16 +113,18 @@ if args.profile.endswith(".DesktopPreview"):
         r=card.rectangle()
         mouse.click(button="right",coords=(r.left+28,r.top+28))
         item=until(lambda: menu_item(parent),"widget menu "+parent)
-        item.move_mouse_input()
-        sub=until(lambda: menu_item(child),"widget menu "+child)
-        sub.click_input()
+        item.click_input()
+        keyboard.send_keys("{RIGHT}{HOME}")
+        if child=="70%":
+            keyboard.send_keys("{DOWN}")
+        keyboard.send_keys("{ENTER}")
         time.sleep(.4)
-        card=until(lambda:next((w for w in ui.windows(process=proc.pid) if w.window_text()=="Routers"),None),"restored router card")
+        card=until(lambda:next((w for w in ui.windows(process=proc.pid) if w.window_text()=="Роутеры"),None),"restored router card")
     def state():
         return next(x for x in json.loads(layout.read_text())["Widgets"] if x["Id"].lower()==ids[0])
-    change("Opacity","70%")
+    change("Непрозрачность","70%")
     assert state()["Appearance"]["Opacity"]==70
-    change("Size","1 × 1")
+    change("Размер","1 × 1")
     assert state()["Size"]=={"Columns":1,"Rows":1}
     print("PASS direct opacity and resize",flush=True)
     main.close()
