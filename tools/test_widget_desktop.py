@@ -60,12 +60,19 @@ def drag(dx,dy,steps,cancel=False):
         for n in range(1,steps+1):
             mouse.move(coords=(x+round(dx*cell*n/steps),y+round(dy*cell*n/steps)))
             time.sleep(.025)
+            if steps==12 and n==8:
+                until(lambda: guide(proc), "grid during drag")
+                time.sleep(.15)
+                ImageGrab.grab().save(out/"drag.png")
         until(lambda:guide(proc),"placement grid visible")
         if cancel: keyboard.send_keys("{ESC}")
     finally:
         mouse.release(coords=(x+round(dx*cell),y+round(dy*cell)))
     until(lambda:not guide(proc),"placement grid dismissed")
     time.sleep(.25)
+for window in ui.windows():
+    if window.class_name() in {"CASCADIA_HOSTING_WINDOW_CLASS","ConsoleWindowClass"}:
+        window.minimize()
 proc,main,card = start()
 r=card.rectangle()
 cell=r.width()*166/324
@@ -113,17 +120,28 @@ if args.profile.endswith(".DesktopPreview"):
         r=card.rectangle()
         mouse.click(button="right",coords=(r.left+28,r.top+28))
         item=until(lambda: menu_item(parent),"widget menu "+parent)
-        item.click_input()
-        keyboard.send_keys("{RIGHT}{HOME}")
-        if child=="70%":
+        from pywinauto.uia_defines import IUIA
+        def focused():
+            return IUIA().iuia.GetFocusedElement().CurrentName
+        keyboard.send_keys("{HOME}")
+        keyboard.send_keys("{DOWN 2}" if child=="70%" else "{DOWN}")
+        print("Parent selected:",focused(),flush=True)
+        keyboard.send_keys("{RIGHT}")
+        time.sleep(.2)
+        print("First child:",focused(),flush=True)
+        for _ in range(7):
+            if focused()==child: break
             keyboard.send_keys("{DOWN}")
+            time.sleep(.1)
+        print("Child selected:",focused(),flush=True)
+        assert focused()==child
         keyboard.send_keys("{ENTER}")
         time.sleep(.4)
         card=until(lambda:next((w for w in ui.windows(process=proc.pid) if w.window_text()=="Роутеры"),None),"restored router card")
     def state():
         return next(x for x in json.loads(layout.read_text())["Widgets"] if x["Id"].lower()==ids[0])
     change("Непрозрачность","70%")
-    assert state()["Appearance"]["Opacity"]==70
+    assert state()["Appearance"]["Opacity"]==70, state()
     change("Размер","1 × 1")
     assert state()["Size"]=={"Columns":1,"Rows":1}
     print("PASS direct opacity and resize",flush=True)
