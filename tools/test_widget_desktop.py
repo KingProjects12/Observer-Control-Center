@@ -1,5 +1,7 @@
 """Desktop acceptance check. Run only on an isolated GitHub-hosted Windows runner."""
 import argparse, ctypes, json, os, pathlib, subprocess, time, uuid
+import sys
+sys.stdout.reconfigure(encoding='utf-8')
 from ctypes import wintypes
 from PIL import ImageGrab
 from pywinauto import Desktop, mouse, keyboard
