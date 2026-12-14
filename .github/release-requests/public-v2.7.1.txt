@@ -1,0 +1,1 @@
+Publish Observer 2.7.1 after Windows build, smoke tests and desktop verification of c5bf0d8021daa1fa5c40a261a13af7698b37192e in run 49218562099.
