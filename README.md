@@ -18,7 +18,7 @@
 
 </div>
 
-**Observer 2.7.1** · [Portable EXE](https://github.com/KingProjects12/Observer-Control-Center/releases/download/v2.7.1/Observer.ControlCenter.exe)
+**Observer 2.7.2** · [Portable EXE](https://github.com/KingProjects12/Observer-Control-Center/releases/download/v2.7.2/Observer.ControlCenter.exe)
 
 In **Routers** or **Connections**, leave **Destination networks (IPv4 CIDR)** blank for all observed destinations. Enter one or more CIDRs separated by commas and select **Save filters** to reuse them in that module. Clear the field and save to remove the selection. Older reports remain available.
 

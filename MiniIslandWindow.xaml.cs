@@ -8,6 +8,7 @@ namespace Observer.ControlCenter;
 
 public partial class MiniIslandWindow : Window
 {
+    private const double PrimaryWidth = 405;
     private readonly MainWindow _console;
     private string? _updateVersion;
     private bool _switching;
@@ -16,6 +17,7 @@ public partial class MiniIslandWindow : Window
     {
         InitializeComponent();
         _console = console;
+        ExportCaption.Text = UiText.T("Export", "Выгрузка");
         SetSummary(0,UiText.T("Ready","Готово"));
         Loaded += (_, _) => PositionAtTopCenter();
     }
@@ -27,12 +29,14 @@ public partial class MiniIslandWindow : Window
         var area = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (owner == IntPtr.Zero || !GetMonitorInfo(MonitorFromWindow(owner, 2), ref area))
         {
-            Left = SystemParameters.WorkArea.Left + (SystemParameters.WorkArea.Width - Width) / 2;
+            var work = SystemParameters.WorkArea;
+            Left = Math.Max(work.Left, Math.Min(work.Left + (work.Width - PrimaryWidth) / 2, work.Right - Width));
             Top = SystemParameters.WorkArea.Top + 8;
             return;
         }
         double scale = GetDpiForWindow(owner) / 96d;
-        int x = (area.Work.Left + area.Work.Right - (int)Math.Round(Width * scale)) / 2;
+        int centered = (area.Work.Left + area.Work.Right - (int)Math.Round(PrimaryWidth * scale)) / 2;
+        int x = Math.Max(area.Work.Left, Math.Min(centered, area.Work.Right - (int)Math.Ceiling(Width * scale)));
         int y = area.Work.Top + (int)Math.Round(8 * scale);
         SetWindowPos(island, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010);
     }
@@ -45,6 +49,23 @@ public partial class MiniIslandWindow : Window
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    internal void SetExport(string? label)
+    {
+        bool active = label != null;
+        ExportValue.Text = label ?? "";
+        if ((ExportBadge.Visibility == Visibility.Visible) == active) return;
+        ExportBadge.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        Width = PrimaryWidth + (active ? ExportBadge.Width + ExportBadge.Margin.Right : 0);
+        if (IsVisible) PositionAtTopCenter();
+    }
+
+    internal void ShowDuringExport()
+    {
+        Opacity = 1;
+        PositionAtTopCenter();
+        Show();
+    }
 
     public async Task ShowAnimatedAsync()
     {

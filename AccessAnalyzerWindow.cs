@@ -30,6 +30,13 @@ internal sealed class AccessAnalyzerPanel : UserControl
     private static string T(string en,string ru)=>UiText.T(en,ru);
     internal event Action<string>? LogLine;
     internal event Action? StateChanged;
+    internal event Action? ExportChanged;
+    internal string? ExportLabel { get; private set; }
+    private void SetExportLabel(string? label)
+    {
+        ExportLabel = label;
+        ExportChanged?.Invoke();
+    }
     internal string OperationName { get; private set; } = "";
     internal string LastStatus => _status.Text;
     internal bool IsBusy=>_running!=null;
@@ -92,11 +99,16 @@ internal sealed class AccessAnalyzerPanel : UserControl
         _check=Add(T("Check TCP","Проверить TCP"),async(_,_)=>await Check(),true);
         _stop=Add(T("Stop","Стоп"),(_,_)=>_running?.Cancel());
         _export=Add(T("Export CSV / XLSX","Экспорт CSV / XLSX"),async(_,_)=>await Export());
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_export, "ExportAccessReport");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_pick, "SelectAccessCsv");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_analyze, "AnalyzeAccessCsv");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_stop, "StopAccessOperation");
         _open=Add(T("Open reports","Открыть отчёты"),(_,_)=>{if(_output!=null&&Directory.Exists(_output))Process.Start(new ProcessStartInfo(_output){UseShellExecute=true});});
         _files=new TextBox{IsReadOnly=true,AcceptsReturn=true,MinHeight=36,MaxHeight=72,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,5)};
         _filesExpander=new Expander{Header=T("Input reports","Исходные отчёты"),IsExpanded=true,Content=_files,Margin=new Thickness(0,3,0,5)};top.Children.Add(_filesExpander);
         _summary=new TextBlock{Foreground = (Brush)FindResource("DialogAccent"),TextWrapping=TextWrapping.Wrap,FontSize=14,Margin=new Thickness(0,3,0,5)};top.Children.Add(_summary);
         _status=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,5)};top.Children.Add(_status);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_status, "AccessStatus");
         var controls=new DockPanel{Margin=new Thickness(0,4,0,6)};top.Children.Add(controls);
         _view=new ComboBox{Width=205,ItemsSource=new[]{T("Endpoints","IP / порт / протокол"),T("Source rules","Источники → назначения"),T("Import audit","Аудит импорта"),T("Endpoint changes","Изменения назначений"),T("Source changes","Изменения источников")},SelectedIndex=0,Margin=new Thickness(0,0,8,0)};DockPanel.SetDock(_view,Dock.Left);controls.Children.Add(_view);
         _filter=new TextBox{ToolTip=T("Search all displayed columns","Поиск по всем столбцам"),Margin=new Thickness(0,0,0,0)};controls.Children.Add(_filter);
@@ -243,10 +255,30 @@ internal sealed class AccessAnalyzerPanel : UserControl
         if(_analysis==null||_running!=null)return;
         var a=_analysis;
         string folder=Path.Combine(ReportLocator.ResultsRoot,"Access_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")+"_"+Guid.NewGuid().ToString("N")[..8]);
-        using var cts=new CancellationTokenSource();OperationName=T("Report export","Экспорт отчёта");_running=cts;SetBusy(true);
-        try{var excel=await Task.Run(()=>Engine.SaveAccessReport(folder,a));_output=folder;Status(excel.Length>0?T("COMPLETE: CSV + XLSX saved.","COMPLETE: CSV и XLSX сохранены."):T("PARTIAL: CSV saved, XLSX unavailable.","PARTIAL: CSV сохранён, XLSX недоступен."));}
+        using var cts=new CancellationTokenSource();OperationName=T("Report export","Экспорт отчёта");_running=cts;
+        SetExportLabel("CSV");
+        SetBusy(true);
+        IProgress<(string Format, int Done, int Total)> progress =
+            new Progress<(string Format, int Done, int Total)>(stage =>
+            {
+                if (ReferenceEquals(_running, cts))
+                    SetExportLabel($"{stage.Format}  {stage.Done}/{stage.Total}");
+            });
+        try
+        {
+            var excel = await Task.Run(() => Engine.SaveAccessReport(folder, a, cts.Token,
+                (format, done, total) => progress.Report((format, done, total))));
+            _output=folder;
+            Status(excel.Length>0?T("COMPLETE: CSV + XLSX saved.","COMPLETE: CSV и XLSX сохранены."):T("PARTIAL: CSV saved, XLSX unavailable.","PARTIAL: CSV сохранён, XLSX недоступен."));
+        }
+        catch (OperationCanceledException) { Status("CANCELLED"); }
         catch(Exception ex){Status("ERROR: "+ex.Message);}
-        finally{_running=null;SetBusy(false);}
+        finally
+        {
+            _running = null;
+            SetExportLabel(null);
+            SetBusy(false);
+        }
     }
     private void RefreshGrid()
     {

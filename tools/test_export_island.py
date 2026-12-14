@@ -1,0 +1,155 @@
+"""Exercise the shipping Portable and the actual export buttons on a disposable Windows desktop."""
+import csv
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+from zipfile import ZipFile
+
+import win32gui
+from PIL import ImageGrab
+from pywinauto import Desktop
+from pywinauto.controls.uiawrapper import UIAWrapper
+from pywinauto.uia_defines import IUIA
+from pywinauto.uia_element_info import UIAElementInfo
+
+
+def wait(read, description, seconds=60):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = read()
+        if value:
+            return value
+        time.sleep(.05)
+    raise AssertionError(description)
+
+
+assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+reports = Path(os.environ["LOCALAPPDATA"]) / "KeeneticObserver" / "Results"
+fixture = reports / "export-island-fixture"
+fixture.mkdir(parents=True, exist_ok=False)
+small = fixture / "07_Office_To_Connections.csv"
+header = "Timestamp;Sample;Router;SourceIP;DestinationIP;DestinationPort;Protocol\n"
+small.write_text(header + "2026-01-01;1;Office;192.0.2.5;203.0.113.1;443;TCP\n")
+count = 50000
+with (fixture / "01_All_Connections.csv").open("w") as stream:
+    stream.write(header)
+    for port in range(1, count+1):
+        stream.write(f"2026-01-01;1;Office;192.0.2.5;203.0.113.1;{port};TCP\n")
+
+proc = subprocess.Popen([str(Path(sys.argv[1]).resolve())])
+win = Desktop(backend="win32")
+uia = IUIA().iuia
+evidence = Path("export-evidence")
+evidence.mkdir(exist_ok=True)
+
+
+def window(title):
+    return next((w for w in win.windows(process=proc.pid) if w.is_visible() and title in w.window_text()), None)
+
+
+def element(hwnd, ident):
+    root = uia.ElementFromHandle(hwnd)
+    found = root.FindFirst(4, uia.CreatePropertyCondition(30011, ident))
+    return UIAWrapper(UIAElementInfo(found)) if found else None
+
+
+def button(ident):
+    def ready():
+        item = element(main.handle, ident)
+        return item if item and item.is_enabled() else None
+    return wait(ready, ident, 120)
+
+
+def status():
+    return element(main.handle, "AccessStatus").window_text()
+
+
+def path_dialog(title, path):
+    dialog = wait(lambda: window(title), title)
+    edit = wait(lambda: next((x for x in dialog.descendants(class_name="Edit") if x.is_visible()), None), "file name")
+    edit.set_edit_text(str(path))
+    ok = next(b for b in dialog.descendants(class_name="Button") if b.control_id() == 1)
+    ok.click()
+
+
+try:
+    main = wait(lambda: window("Observer Control Center"), "main window")
+    button("Module_connections").iface_invoke.Invoke()
+    button("AnalyzeAccessCsv").iface_invoke.Invoke()
+    export = button("ExportAccessReport")
+    assert status().startswith("COMPLETE"), status()
+    export.iface_invoke.Invoke()
+    island = wait(lambda: window("Mini Island"), "export island")
+    primary = element(island.handle, "StatusText")
+    detail = element(island.handle, "CountText")
+    label = element(island.handle, "ExportValue")
+    seen = set()
+    end = time.monotonic()+120
+    while island.is_visible() and time.monotonic() < end:
+        text = label.window_text()
+        match = re.fullmatch(r"(CSV|XLSX)\s+(\d+)/(\d+)", text)
+        if match and match[1] not in seen:
+            assert primary.window_text() == "Routers" and detail.window_text() == "No collection yet"
+            assert 0 <= int(match[2]) <= int(match[3])
+            seen.add(match[1])
+            time.sleep(.035)
+            r = island.rectangle()
+            ImageGrab.grab(bbox=(r.left,r.top,r.right,r.bottom)).save(evidence/(match[1]+".png"))
+            print("PASS live export", text, "with", primary.window_text(), flush=True)
+        time.sleep(.025)
+    assert seen == {"CSV","XLSX"} and not island.is_visible(), seen
+    assert status().startswith("COMPLETE"), status()
+    result, = reports.glob("Access_*")
+    with (result/"Office_IP_Port.csv").open(encoding="utf-8-sig") as stream:
+        assert sum(1 for _ in csv.reader(stream, delimiter=";")) == count+1
+    with ZipFile(result/"Office_Access_Analysis.xlsx") as book:
+        assert book.testzip() is None and "xl/worksheets/sheet4.xml" in book.namelist()
+
+    export.iface_invoke.Invoke()
+    other = wait(lambda: next((p for p in reports.glob("Access_*") if p != result), None), "second export")
+    # A directory at the workbook destination causes a real XLSX write failure.
+    (other/"Office_Access_Analysis.xlsx").mkdir()
+    wait(lambda: status().startswith("PARTIAL"), "XLSX failure reported", 120)
+    assert not window("Mini Island")
+    assert (other/"Office_IP_Port.csv").is_file()
+    print("PASS XLSX error retains CSV and clears badge", flush=True)
+
+    # Fail directory creation in this disposable profile and retry from the same button.
+    parked = reports.with_name("Results-before-failure")
+    reports.rename(parked)
+    try:
+        reports.write_text("test fixture")
+        export.iface_invoke.Invoke()
+        wait(lambda: status().startswith("ERROR"), "CSV failure reported")
+        assert not window("Mini Island")
+    finally:
+        reports.unlink()
+        parked.rename(reports)
+    print("PASS CSV error clears badge", flush=True)
+
+    button("BtnSettings").iface_invoke.Invoke()
+    # WPF menu popup can be part of the main window's automation tree.
+    desktop = Desktop(backend="uia")
+    def import_item():
+        for w in desktop.windows(process=proc.pid):
+            item = w.element_info.element.FindFirst(4, uia.CreatePropertyCondition(30005,"Import CSV"))
+            if item:
+                return UIAWrapper(UIAElementInfo(item))
+    wait(import_item, "Import CSV menu").iface_invoke.Invoke()
+    path_dialog("Import Keenetic",small)
+    button("DashboardExport").iface_invoke.Invoke()
+    destination = fixture/"copied.csv"
+    path_dialog("Save As",destination)
+    wait(destination.is_file, "dashboard CSV copy")
+    assert destination.read_bytes() == small.read_bytes()
+    assert not window("Mini Island")
+    print("PASS dashboard CSV export", flush=True)
+finally:
+    if proc.poll() is None:
+        for w in win.windows(process=proc.pid):
+            if "Observer Control Center" in w.window_text():
+                win32gui.PostMessage(w.handle, 0x10, 0, 0)
+                break

@@ -864,17 +864,28 @@ namespace KeeneticObserver
         }
         private static string Hex(byte[] value) { return BitConverter.ToString(value).Replace("-", "").ToLowerInvariant(); }
 
-        internal static string SaveAccessReport(string folder,AccessAnalysis a)
+        internal static string SaveAccessReport(string folder, AccessAnalysis a, CancellationToken token = default,
+            Action<string, int, int>? progress = null)
         {
+            bool comparison = a.Changes.Count > 0 || a.SourceChanges.Count > 0;
+            int csvCount = comparison ? 5 : 3;
+            int saved = 0;
+            void WriteCsv(string name, string[] columns, IEnumerable<object> rows)
+            {
+                token.ThrowIfCancellationRequested();
+                SaveCsv(Path.Combine(folder, name), columns, rows, token);
+                progress?.Invoke("CSV", ++saved, csvCount);
+            }
+            progress?.Invoke("CSV", 0, csvCount);
             Directory.CreateDirectory(folder);
             string[] endpointCols={"IP","Port","Protocol","Observations","Sources","Routers","FirstSeen","LastSeen","TcpStatus","CheckedAt","CheckDetail","ServiceHint","Review"};
             string[] sourceCols={"Router","SourceIP","SourceName","SourceMAC","DestinationIP","DestinationPort","Protocol","Observations","FirstSeen","LastSeen"};
             string[] auditCols={"File","Result","Rows","Accepted","Duplicate","ReverseOrOutside","Invalid","Unsupported"};
             string[] deltaCols={"IP","Port","Protocol","Earlier","Later","Change"};
             string[] sourceDeltaCols={"Router","SourceIP","DestinationIP","DestinationPort","Protocol","Earlier","Later","Change"};
-            SaveCsv(Path.Combine(folder,"Office_IP_Port.csv"),endpointCols,a.Endpoints.Cast<object>());
-            SaveCsv(Path.Combine(folder,"Office_Source_Rules.csv"),sourceCols,a.Sources.Cast<object>());
-            SaveCsv(Path.Combine(folder,"Import_Audit.csv"),auditCols,a.Audit.Cast<object>());
+            WriteCsv("Office_IP_Port.csv",endpointCols,a.Endpoints.Cast<object>());
+            WriteCsv("Office_Source_Rules.csv",sourceCols,a.Sources.Cast<object>());
+            WriteCsv("Import_Audit.csv",auditCols,a.Audit.Cast<object>());
             var sheets=new List<Sheet>{
                 new Sheet("IP port protocol",endpointCols,a.Endpoints.Cast<object>().ToList()),
                 new Sheet("Source rules",sourceCols,a.Sources.Cast<object>().ToList()),
@@ -889,15 +900,21 @@ namespace KeeneticObserver
                     new Note("Comparison","Not observed later does not mean disconnected or safe to block. Compare equivalent coverage and time windows.")
                 })
             };
-            if(a.Changes.Count>0||a.SourceChanges.Count>0)
+            if(comparison)
             {
-                SaveCsv(Path.Combine(folder,"Office_Changes.csv"),deltaCols,a.Changes.Cast<object>());
-                SaveCsv(Path.Combine(folder,"Office_Source_Changes.csv"),sourceDeltaCols,a.SourceChanges.Cast<object>());
+                WriteCsv("Office_Changes.csv",deltaCols,a.Changes.Cast<object>());
+                WriteCsv("Office_Source_Changes.csv",sourceDeltaCols,a.SourceChanges.Cast<object>());
                 sheets.Add(new Sheet("Endpoint changes",deltaCols,a.Changes.Cast<object>().ToList()));
                 sheets.Add(new Sheet("Source changes",sourceDeltaCols,a.SourceChanges.Cast<object>().ToList()));
             }
             string excel=Path.Combine(folder,"Office_Access_Analysis.xlsx");
-            try{SaveXlsx(excel,sheets,CancellationToken.None);return excel;}
+            progress?.Invoke("XLSX", 0, sheets.Count);
+            try
+            {
+                SaveXlsx(excel, sheets, token, n => progress?.Invoke("XLSX", n, sheets.Count));
+                return excel;
+            }
+            catch (OperationCanceledException) { File.Delete(excel); throw; }
             catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){try{File.Delete(excel);}catch{}return "";}
         }
 
@@ -1046,12 +1063,16 @@ namespace KeeneticObserver
             if (s.TrimStart().Length > 0 && "=+-@".IndexOf(s.TrimStart()[0]) >= 0) s = "'" + s;
             return "\"" + s.Replace("\"", "\"\"") + "\"";
         }
-        private static void SaveCsv(string path, string[] cols, IEnumerable<object> rows)
+        private static void SaveCsv(string path, string[] cols, IEnumerable<object> rows, CancellationToken token = default)
         {
             using (StreamWriter writer = new StreamWriter(path, false, new UTF8Encoding(true)))
             {
                 writer.WriteLine(string.Join(";", cols.Select(SafeCsvValue).ToArray()));
-                foreach (object row in rows) writer.WriteLine(string.Join(";", cols.Select(c => SafeCsvValue(Value(row, c))).ToArray()));
+                foreach (object row in rows)
+                {
+                    token.ThrowIfCancellationRequested();
+                    writer.WriteLine(string.Join(";", cols.Select(c => SafeCsvValue(Value(row, c))).ToArray()));
+                }
             }
         }
         private static void ZipText(ZipArchive zip, string name, string text)
@@ -1086,7 +1107,7 @@ namespace KeeneticObserver
 <cellStyles count=""1""><cellStyle name=""Normal"" xfId=""0"" builtinId=""0""/></cellStyles></styleSheet>";
         }
 
-        private static void SaveXlsx(string filename, List<Sheet> sheets, CancellationToken token)
+        private static void SaveXlsx(string filename, List<Sheet> sheets, CancellationToken token, Action<int>? sheetWritten = null)
         {
             using (FileStream fs = new FileStream(filename, FileMode.Create, FileAccess.ReadWrite))
             using (ZipArchive zip = new ZipArchive(fs, ZipArchiveMode.Create))
@@ -1149,6 +1170,7 @@ namespace KeeneticObserver
                         }
                         writer.Write("</sheetData><autoFilter ref=\"A1:" + ExcelColumn(sheet.Columns.Length) + (sheet.Rows.Count + 1) + "\"/></worksheet>");
                     }
+                    sheetWritten?.Invoke(i);
                 }
                 relationships += "<Relationship Id=\"rId" + (sheets.Count + 1) + "\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/></Relationships>";
                 ZipText(zip, "xl/workbook.xml", workbook + "</sheets></workbook>");

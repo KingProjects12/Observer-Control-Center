@@ -21,6 +21,12 @@ public partial class MainWindow
     internal bool WidgetIslandEnabled(WidgetKind kind)=>_widgetDesktop?.Layout.IslandItems.GetValueOrDefault(kind,true)??true;
     private void RefreshWidgetIsland(bool busy)
     {
+        if (ExportLabel != null && _collector != null && WidgetIslandEnabled(WidgetKind.Collection))
+        {
+            string detail = _collector.RouterCount > 0 ? $"{_collector.Processed}/{_collector.RouterCount}" : T("No collection yet", "Сбор ещё не запускался");
+            _island?.SetOperation(_collector.IsBusy ? _collector.OperationName : T("Routers", "Роутеры"), detail, true);
+            return;
+        }
         var kind=_lastWasCollection?WidgetKind.Collection:WidgetKind.Connections;
         bool show=WidgetIslandEnabled(kind);
         _island?.SetOperation(show?_islandOperation:"",show?_islandDetail:"",busy);
@@ -99,6 +105,6 @@ public partial class MainWindow
         }
         var editor=new WidgetEditorWindow(new WidgetLayout(),ReadWidget);
         editor.Measure(new Size(1100,700));editor.Arrange(new Rect(0,0,1100,700));editor.Close();
-        return ReadWidget(WidgetKind.Updates).Value=="2.7.1";
+        return ReadWidget(WidgetKind.Updates).Value=="2.7.2";
     }
 }
