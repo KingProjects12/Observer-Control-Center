@@ -18,13 +18,23 @@ def until(read, description, seconds=16):
 
 parser = argparse.ArgumentParser()
 parser.add_argument("exe", type=pathlib.Path)
+parser.add_argument("--reference", action="store_true")
+parser.add_argument("--fine-grid", action="store_true")
 parser.add_argument("--seed", action="store_true")
 parser.add_argument("--resumed-pid", type=int)
 args = parser.parse_args()
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-profile = pathlib.Path(os.environ["LOCALAPPDATA"]) / "ObserverControlCenter"
+stable = pathlib.Path(os.environ["LOCALAPPDATA"]) / "ObserverControlCenter"
+profile = stable.with_name("ObserverControlCenter.FineGridPreview") if args.fine_grid else stable
 layout = profile / "widgets.json"
-if args.resumed_pid:
+if args.fine_grid:
+    source = stable / "widgets.json"
+    original = source.read_bytes()
+    ids = [item["Id"].lower() for item in json.loads(original)["Widgets"]]
+    assert not layout.exists()
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\KingProjects12\ObserverControlCenter.FineGridPreview") as key:
+        winreg.SetValueEx(key, "Language", 0, winreg.REG_SZ, "russian")
+elif args.resumed_pid:
     saved = json.loads(layout.read_text(encoding="utf-8-sig"))
     ids = [item["Id"].lower() for item in saved["Widgets"]]
 else:
@@ -75,7 +85,7 @@ def drag(dx,dy,steps,cancel=False):
             if steps==12 and n==8:
                 until(lambda: guide(proc), "grid during drag")
                 time.sleep(.15)
-                ImageGrab.grab().save(out/"drag.png")
+                ImageGrab.grab().save(out/("before.png" if args.reference else "after.png" if args.fine_grid else "drag.png"))
                 hwnd = card.handle
                 guide_hwnd = guide(proc)[0].handle
                 while hwnd and hwnd != guide_hwnd:
@@ -97,25 +107,56 @@ if args.resumed_pid:
 else:
     proc,main,card = start()
 r=card.rectangle()
-cell=r.width()*166/324
+cell=r.width()*(83 if args.fine_grid else 166)/324
+def card_bounds():
+    boxes = [w.rectangle() for w in ui.windows(process=proc.pid) if w.handle != main.handle and w.is_visible()]
+    return sorted([b.left, b.top, b.right, b.bottom] for b in boxes if b.height() > 90)
+if args.reference:
+    from PIL import Image, ImageDraw
+    width, height = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    wallpaper = Image.new("RGB", (width, height), (48, 58, 72))
+    ImageDraw.Draw(wallpaper).rectangle((width//2, 0, width, height), fill=(220, 224, 230))
+    wallpaper_path = (out / "test-background.bmp").resolve()
+    wallpaper.save(wallpaper_path)
+    assert u.SystemParametersInfoW(20, 0, str(wallpaper_path), 2)
+    time.sleep(.8)
+    (out / "bounds.json").write_text(json.dumps(card_bounds()))
+if args.fine_grid:
+    assert card_bounds() == json.loads((out / "bounds.json").read_text()), "Changed card geometry on migration"
+    print("PASS both card rectangles identical at startup", card_bounds(), flush=True)
 print("Primary desktop",u.GetSystemMetrics(0),u.GetSystemMetrics(1),"dpi",u.GetDpiForWindow(card.handle),"monitors",u.GetSystemMetrics(80),flush=True)
 time.sleep(.7)
 snap(card,"routers.png")
-drag(0,1,12)
-assert position()==(0,1),position()
+if args.reference:
+    drag(0,1,12,True)
+    main.close()
+    proc.wait(timeout=15)
+    sys.exit(0)
+first_row = 2 if args.fine_grid else 1
+drag(0,first_row,12)
+assert position()==(0,first_row),position()
+if args.fine_grid:
+    assert json.loads(layout.read_text())["SchemaVersion"] == 2
+    assert source.read_bytes() == original, "Stable settings were modified"
 print("PASS slow drag",flush=True)
 if args.resumed_pid:
     sys.exit(0)
 drag(1,0,1)
-assert position()==(1,1),position()
+assert position()==(1,first_row),position()
+if args.fine_grid:
+    assert abs(card.rectangle().left - r.left - cell) < 2, "Half-step distance"
+    assert card.rectangle().width() == r.width() and card.rectangle().height() == r.height()
 print("PASS fast drag",flush=True)
 drag(1,0,5,True)
-assert position()==(1,1),position()
+assert position()==(1,first_row),position()
 assert abs(card.rectangle().left-(r.left+cell))<3
 print("PASS Escape",flush=True)
-drag(1,-1,8)
+drag(2 if args.fine_grid else 1,-first_row,8)
 col,row=position()
-assert not (row==0 and col<=2<col+2)
+if args.fine_grid:
+    assert col >= 6 or col + 4 <= 4 or row >= 2, "Card overlaps the neighbor"
+else:
+    assert not (row==0 and col<=2<col+2)
 print("PASS occupied target",position(),flush=True)
 point=(u.GetSystemMetrics(0)-60,u.GetSystemMetrics(1)//2)
 owner=ui.from_point(*point)
@@ -183,5 +224,20 @@ assert (size["Columns"],size["Rows"])==(1,1), size
 r=card.rectangle()
 assert abs(r.width()-r.height())<3, r
 print("PASS direct opacity and resize",flush=True)
+if args.fine_grid:
+    from PIL import Image, ImageDraw, ImageFont
+    before = Image.open(out / "before.png").convert("RGB")
+    after = Image.open(out / "after.png").convert("RGB")
+    assert before.size == after.size
+    width,height = before.size
+    comparison = Image.new("RGB", (2*width, height+40), "#1b222e")
+    comparison.paste(before, (0,40))
+    comparison.paste(after, (width,40))
+    draw = ImageDraw.Draw(comparison)
+    font = ImageFont.truetype("segoeui.ttf", 21)
+    draw.text((12,4), "2.7.1  |  166 DIP", font=font, fill="white")
+    draw.text((width+12,4), "2.7.2-preview.1  |  83 DIP", font=font, fill="white")
+    comparison.save(out / "comparison.webp", lossless=True)
+    assert source.read_bytes() == original, "Stable layout modified during test"
 main.close()
 proc.wait(timeout=15)

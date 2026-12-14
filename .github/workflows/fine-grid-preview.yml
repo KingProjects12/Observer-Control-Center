@@ -1,0 +1,65 @@
+name: Fine desktop grid preview
+on:
+  push:
+    branches: [widgets/fine-grid-2.7.2-preview.1]
+    paths-ignore: ['docs/widget-evidence/**']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test layout, migration and placement
+        run: dotnet run --project Tests/Observer.WidgetTests.csproj -c Release
+      - name: Build Windows Portable
+        run: dotnet publish Observer.ControlCenter.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -o dist
+      - name: Offline Windows UI smoke
+        run: ./tools/Run-UiSmoke.ps1
+      - name: Install desktop test dependencies
+        run: python -m pip install pillow pywinauto
+      - name: Compare real drags using stable and preview executables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory reference | Out-Null
+          $exe = 'reference/Observer.ControlCenter.exe'
+          curl.exe -fLsS 'https://github.com/KingProjects12/Observer-Control-Center/releases/download/v2.7.1/Observer.ControlCenter.exe' -o $exe
+          if ((Get-FileHash $exe).Hash -ne '1769627f51abb091325d3df4a8c9f1ec81f55bc8af82e7696d80f96a0c96d50c') { throw 'Unexpected reference binary' }
+          python tools/test_widget_desktop.py $exe --reference
+          if ($LASTEXITCODE) { throw 'Reference drag failed' }
+          python tools/test_widget_desktop.py dist/Observer.ControlCenter.exe --fine-grid
+          if ($LASTEXITCODE) { throw 'Preview drag failed' }
+          $hash = (Get-FileHash dist/Observer.ControlCenter.exe).Hash.ToLowerInvariant()
+          "$hash  Observer.ControlCenter.exe" | Set-Content dist/Observer.ControlCenter.exe.sha256 -Encoding ascii
+          Write-Host "Portable SHA-256 $hash"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-drag-comparison
+          path: |
+            widget-evidence/comparison.webp
+            widget-evidence/before.png
+            widget-evidence/after.png
+            widget-evidence/opacity-menu.png
+            widget-evidence/size-menu.png
+      - name: Export the verified desktop comparison for the branch documentation
+        shell: pwsh
+        run: |
+          $image = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path 'widget-evidence/comparison.webp')))
+          for ($i = 0; $i -lt $image.Length; $i += 1000) {
+            Write-Host ('ComparisonImage ' + $image.Substring($i, [Math]::Min(1000, $image.Length - $i)))
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Observer-2.7.2-preview.1-Portable-win-x64
+          path: |
+            dist/Observer.ControlCenter.exe
+            dist/Observer.ControlCenter.exe.sha256
+          if-no-files-found: error

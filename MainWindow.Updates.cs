@@ -29,6 +29,12 @@ public partial class MainWindow
 
     private void StartUpdateChecks()
     {
+        if (GitHubReleaseClient.AppVersionText.Contains("-preview.", StringComparison.Ordinal))
+        {
+            _updateMessage = T("Desktop widgets preview", "Тестовая сборка виджетов");
+            RefreshUpdateBanner();
+            return;
+        }
         if (GitHubReleaseClient.IsValidRepository(_updateSettings.Repository))
             _updateMessage = UiText.T("Update source: ", "Источник обновлений: ") + _updateSettings.Repository;
         _updateTimer.Tick += async (_, _) => await CheckUpdatesAsync(manual: false);
@@ -54,6 +60,7 @@ public partial class MainWindow
 
     internal async Task<GitHubRelease?> CheckUpdatesAsync(bool manual)
     {
+        if (GitHubReleaseClient.AppVersionText.Contains("-preview.", StringComparison.Ordinal)) return null;
         if (!manual && !_updateSettings.AutoCheck) return _latestRelease;
         if (!GitHubReleaseClient.IsValidRepository(_updateSettings.Repository))
         {

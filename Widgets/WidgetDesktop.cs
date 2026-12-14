@@ -7,16 +7,21 @@ namespace Observer.ControlCenter.Widgets;
 
 internal sealed class WidgetDesktop : IDisposable
 {
-    internal const double Cell=166, Gap=8;
+    internal const double Cell=166d/WidgetSize.StepsPerUnit, Gap=8;
     private readonly MainWindow _main;
     private readonly Dictionary<Guid,(Window Window,WidgetCard Card)> _windows=new();
-    private readonly string _path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter","widgets.json");
+    private readonly string _path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter.FineGridPreview","widgets.json");
     internal WidgetLayout Layout {get;private set;}
     private bool _editing;
     internal static Rect Area=>SystemParameters.WorkArea;
     internal static int Columns=>Math.Max(1,(int)(Area.Width/Cell));
     internal static int Rows=>Math.Max(1,(int)(Area.Height/Cell));
-    internal WidgetDesktop(MainWindow main){_main=main;Layout=WidgetLayoutStore.Load(_path);}
+    internal WidgetDesktop(MainWindow main)
+    {
+        _main = main;
+        var stable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ObserverControlCenter", "widgets.json");
+        Layout = WidgetLayoutStore.Load(File.Exists(_path) ? _path : stable);
+    }
     internal static string Title(WidgetKind k)=>k switch
     {
         WidgetKind.Routers=>UiText.T("Routers","Роутеры"),WidgetKind.Collection=>UiText.T("Collection","Сбор NAT"),
@@ -45,7 +50,7 @@ internal sealed class WidgetDesktop : IDisposable
     private void Create(WidgetInstance w)
     {
         var card=new WidgetCard(w,_main.WidgetCommand);
-        var win=new Window{Title=Title(w.Kind),WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,ShowActivated=false,Topmost=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=Area.Left+w.Column*Cell+Gap/2,Top=Area.Top+w.Row*Cell+Gap/2,Width=w.Size.Columns*Cell-Gap,Height=w.Size.Rows*Cell-Gap,Content=card};
+        var win=new Window{Title=Title(w.Kind),WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,ShowActivated=false,Topmost=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=Area.Left+w.Column*Cell+Gap/2,Top=Area.Top+w.Row*Cell+Gap/2,Width=w.Size.GridColumns*Cell-Gap,Height=w.Size.GridRows*Cell-Gap,Content=card};
         var menu=new ContextMenu();
         void Item(string text,Action action){var item=new MenuItem{Header=text};item.Click+=(_,_)=>action();menu.Items.Add(item);}
         Item(UiText.T("Configure widget…","Настроить виджет…"),()=>Configure(w,win));
