@@ -8,9 +8,10 @@ import sys
 import time
 from zipfile import ZipFile
 
+import win32clipboard
 import win32gui
 from PIL import ImageGrab
-from pywinauto import Desktop
+from pywinauto import Desktop, keyboard
 from pywinauto.controls.uiawrapper import UIAWrapper
 from pywinauto.uia_defines import IUIA
 from pywinauto.uia_element_info import UIAElementInfo
@@ -69,10 +70,21 @@ def status():
 
 def path_dialog(title, path):
     dialog = wait(lambda: window(title), title)
-    edit = wait(lambda: next((x for x in dialog.descendants(class_name="Edit") if x.is_visible()), None), "file name")
-    edit.set_edit_text(str(path))
-    ok = next(b for b in dialog.descendants(class_name="Button") if b.control_id() == 1)
-    ok.click()
+    dialog.set_focus()
+    keyboard.send_keys("%n^a")  # File name in the English Windows common dialog.
+    win32clipboard.OpenClipboard()
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardText(str(path))
+    finally:
+        win32clipboard.CloseClipboard()
+    keyboard.send_keys("^v")
+    def filename_entered():
+        return any(w.window_text() == str(path) for w in dialog.descendants(class_name="Edit"))
+    wait(filename_entered, "file dialog contains the full destination path")
+    keyboard.send_keys("{ENTER}")
+    wait(lambda: not win32gui.IsWindowVisible(dialog.handle), "file dialog closed: "+title)
+    print("PASS native file dialog", title, path.name, flush=True)
 
 
 try:
@@ -91,7 +103,7 @@ try:
     while island.is_visible() and time.monotonic() < end:
         text = label.window_text()
         match = re.fullmatch(r"(CSV|XLSX)\s+(\d+)/(\d+)", text)
-        if match and match[1] not in seen:
+        if match and int(match[2]) > 0 and match[1] not in seen:
             assert primary.window_text() == "Routers" and detail.window_text() == "No collection yet"
             assert 0 <= int(match[2]) <= int(match[3])
             seen.add(match[1])
