@@ -68,8 +68,8 @@ internal sealed class DesktopPlacement
         var columns = WidgetDesktop.Columns;
         var rows = WidgetDesktop.Rows;
         var size = current.Size;
-        double x = Math.Clamp(current.Column + offset.X / WidgetDesktop.Cell, 0, Math.Max(0, columns - size.Columns));
-        double y = Math.Clamp(current.Row + offset.Y / WidgetDesktop.Cell, 0, Math.Max(0, rows - size.Rows));
+        double x = Math.Clamp(current.Column + offset.X / WidgetDesktop.Cell, 0, Math.Max(0, columns - size.GridColumns));
+        double y = Math.Clamp(current.Row + offset.Y / WidgetDesktop.Cell, 0, Math.Max(0, rows - size.GridRows));
         var destination = WidgetGrid.NearestFree(current, x, y, _neighbors(), columns, rows);
         _window.Left = area.Left + x * WidgetDesktop.Cell + WidgetDesktop.Gap / 2;
         _window.Top = area.Top + y * WidgetDesktop.Cell + WidgetDesktop.Gap / 2;

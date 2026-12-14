@@ -7,6 +7,10 @@ public enum PanelPlacement { Main, Widget, Both, Hidden }
 
 public readonly record struct WidgetSize(int Columns, int Rows)
 {
+    // A card size is expressed in the original 166-DIP units.
+    internal const int StepsPerUnit = 2;
+    internal int GridColumns => Columns * StepsPerUnit;
+    internal int GridRows => Rows * StepsPerUnit;
     internal static readonly WidgetSize[] Choices = {new(1,1),new(2,1),new(1,2),new(2,2),new(3,2),new(2,3)};
     public bool IsSupported => (Columns, Rows) is
         (1, 1) or (2, 1) or (1, 2) or (2, 2) or (3, 2) or (2, 3);
@@ -59,7 +63,7 @@ public sealed record WidgetInstance
 
 public sealed record WidgetLayout
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
     public int SchemaVersion { get; init; } = CurrentVersion;
     public List<WidgetInstance> Widgets { get; init; } = new();
     public Dictionary<WidgetKind, PanelPlacement> Panels { get; init; } = new();
@@ -83,14 +87,14 @@ public static class WidgetGrid
         if (string.IsNullOrWhiteSpace(candidate.MonitorId) || candidate.Id == Guid.Empty ||
             !Enum.IsDefined(candidate.Kind) || !candidate.Size.IsSupported ||
             columns <= 0 || rows <= 0 || candidate.Column < 0 || candidate.Row < 0 ||
-            candidate.Column > columns - candidate.Size.Columns ||
-            candidate.Row > rows - candidate.Size.Rows) return false;
+            candidate.Column > columns - candidate.Size.GridColumns ||
+            candidate.Row > rows - candidate.Size.GridRows) return false;
 
         return !existing.Any(w => w.Id != candidate.Id && w.MonitorId == candidate.MonitorId &&
-            (long)candidate.Column < (long)w.Column + w.Size.Columns &&
-            (long)candidate.Column + candidate.Size.Columns > w.Column &&
-            (long)candidate.Row < (long)w.Row + w.Size.Rows &&
-            (long)candidate.Row + candidate.Size.Rows > w.Row);
+            (long)candidate.Column < (long)w.Column + w.Size.GridColumns &&
+            (long)candidate.Column + candidate.Size.GridColumns > w.Column &&
+            (long)candidate.Row < (long)w.Row + w.Size.GridRows &&
+            (long)candidate.Row + candidate.Size.GridRows > w.Row);
     }
 
     // Search by distance to the unsnapped top-left corner. Row order breaks ties consistently.
@@ -101,9 +105,9 @@ public static class WidgetGrid
         var neighbors = existing.ToArray();
         double best = double.PositiveInfinity;
         WidgetInstance? target = null;
-        for (int row = 0; row <= rows - current.Size.Rows; row++)
+        for (int row = 0; row <= rows - current.Size.GridRows; row++)
         {
-            for (int col = 0; col <= columns - current.Size.Columns; col++)
+            for (int col = 0; col <= columns - current.Size.GridColumns; col++)
             {
                 double dx = col - x, dy = row - y;
                 double distance = dx * dx + dy * dy;
@@ -137,19 +141,31 @@ public static class WidgetLayoutStore
         try
         {
             if (!File.Exists(path) || new FileInfo(path).Length > 1024 * 1024) return new();
-            var data = JsonSerializer.Deserialize<WidgetLayout>(File.ReadAllText(path));
-            if (data is null || data.SchemaVersion != WidgetLayout.CurrentVersion) return new();
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return new();
+            var data = document.RootElement.Deserialize<WidgetLayout>();
+            if (data is null || data.SchemaVersion is not (1 or WidgetLayout.CurrentVersion)) return new();
+            bool legacy = !document.RootElement.TryGetProperty(nameof(WidgetLayout.SchemaVersion), out _) || data.SchemaVersion == 1;
             var widgets = new List<WidgetInstance>();
             var ids = new HashSet<Guid>();
-            foreach (var w in data.Widgets ?? new())
+            foreach (var saved in data.Widgets ?? new())
             {
-                if (w is null || !WidgetGrid.CanPlace(w, widgets, int.MaxValue, int.MaxValue) ||
+                if (saved is null) continue;
+                var w = saved;
+                if (legacy)
+                {
+                    const int max = int.MaxValue / WidgetSize.StepsPerUnit;
+                    if (saved.Column < 0 || saved.Row < 0 || saved.Column > max || saved.Row > max) continue;
+                    w = saved with { Column = saved.Column * WidgetSize.StepsPerUnit, Row = saved.Row * WidgetSize.StepsPerUnit };
+                }
+                if (!WidgetGrid.CanPlace(w, widgets, int.MaxValue, int.MaxValue) ||
                     !ids.Add(w.Id)) continue;
                 widgets.Add(w with { Appearance = (w.Appearance ?? new()).Normalize() });
                 if (widgets.Count >= 128) break;
             }
             return data with
             {
+                SchemaVersion = WidgetLayout.CurrentVersion,
                 Widgets = widgets,
                 Panels = (data.Panels ?? new()).Where(p => Enum.IsDefined(p.Key) && Enum.IsDefined(p.Value))
                     .ToDictionary(p => p.Key, p => p.Value),
@@ -173,8 +189,13 @@ public static class WidgetLayoutStore
                     throw new JsonException("Expected a widget layout object.");
                 if (existing.RootElement.TryGetProperty(nameof(WidgetLayout.SchemaVersion), out var v) &&
                     (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out var version) ||
-                     version != WidgetLayout.CurrentVersion))
+                     version is not (1 or WidgetLayout.CurrentVersion)))
                     throw new InvalidDataException("Existing widget layout schema is unsupported.");
+                if (!existing.RootElement.TryGetProperty(nameof(WidgetLayout.SchemaVersion), out var schema) || schema.GetInt32() == 1)
+                {
+                    string backup = path + ".v1.bak";
+                    if (!File.Exists(backup)) File.Copy(path, backup);
+                }
             }
             catch (JsonException)
             {

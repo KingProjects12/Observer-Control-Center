@@ -78,7 +78,7 @@ internal sealed class WidgetEditorWindow : Window
         foreach(var w in Result.Widgets.Where(w=>w.MonitorId=="primary"&&WidgetGrid.CanPlace(w,Result.Widgets,_cols,_rows)).ToArray())
         {
             var card=new WidgetCard(w,(_,_)=>Task.CompletedTask);card.Update(_read(w.Kind));card.IsHitTestVisible=false;
-            var frame=new Grid{Width=w.Size.Columns*Cell-Gap,Height=w.Size.Rows*Cell-Gap,Background=Brushes.Transparent};frame.Children.Add(card);
+            var frame=new Grid{Width=w.Size.GridColumns*Cell-Gap,Height=w.Size.GridRows*Cell-Gap,Background=Brushes.Transparent};frame.Children.Add(card);
             var grip=new Thumb{Height=16,VerticalAlignment=VerticalAlignment.Top,Background=Brushes.Transparent,Cursor=w.Locked?System.Windows.Input.Cursors.Arrow:System.Windows.Input.Cursors.SizeAll,ToolTip=UiText.T("Drag to move","Перетащите для перемещения")};frame.Children.Add(grip);
             var marker=new Border{BorderThickness=new Thickness(2),CornerRadius=new CornerRadius(14),IsHitTestVisible=false,Visibility=Visibility.Collapsed};_canvas.Children.Add(marker);
             double dx=0,dy=0;WidgetInstance proposed=w;bool valid=false;

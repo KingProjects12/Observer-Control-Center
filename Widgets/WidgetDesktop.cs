@@ -7,7 +7,7 @@ namespace Observer.ControlCenter.Widgets;
 
 internal sealed class WidgetDesktop : IDisposable
 {
-    internal const double Cell=166, Gap=8;
+    internal const double Cell=166d/WidgetSize.StepsPerUnit, Gap=8;
     private readonly MainWindow _main;
     private readonly Dictionary<Guid,(Window Window,WidgetCard Card)> _windows=new();
     private readonly string _path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ObserverControlCenter","widgets.json");
@@ -45,7 +45,7 @@ internal sealed class WidgetDesktop : IDisposable
     private void Create(WidgetInstance w)
     {
         var card=new WidgetCard(w,_main.WidgetCommand);
-        var win=new Window{Title=Title(w.Kind),WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,ShowActivated=false,Topmost=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=Area.Left+w.Column*Cell+Gap/2,Top=Area.Top+w.Row*Cell+Gap/2,Width=w.Size.Columns*Cell-Gap,Height=w.Size.Rows*Cell-Gap,Content=card};
+        var win=new Window{Title=Title(w.Kind),WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent,ShowInTaskbar=false,ShowActivated=false,Topmost=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=Area.Left+w.Column*Cell+Gap/2,Top=Area.Top+w.Row*Cell+Gap/2,Width=w.Size.GridColumns*Cell-Gap,Height=w.Size.GridRows*Cell-Gap,Content=card};
         var menu=new ContextMenu();
         void Item(string text,Action action){var item=new MenuItem{Header=text};item.Click+=(_,_)=>action();menu.Items.Add(item);}
         Item(UiText.T("Configure widget…","Настроить виджет…"),()=>Configure(w,win));
