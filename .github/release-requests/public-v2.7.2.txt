@@ -1,0 +1,1 @@
+Publish Observer 2.7.2 from 92ee2464bd555c6d13c215715b3854edd13c562b after successful Windows build, desktop widgets and export checks in run 49352935821.
