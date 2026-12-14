@@ -115,15 +115,18 @@ assert abs(card.rectangle().top-r.top-cell)<2, "Vertical half-step distance"
 print("PASS old layout migration, card size and slow drag",flush=True)
 if args.resumed_pid:
     sys.exit(0)
+# Clear the second grid row occupied by the neighboring 1 × 1 card.
+drag(0,1,1)
+assert position()==(0,2),position()
 drag(1,0,1)
-assert position()==(1,1),position()
+assert position()==(1,2),position()
 assert abs(card.rectangle().left-r.left-cell)<2, "Horizontal half-step distance"
 print("PASS fast drag",flush=True)
 drag(1,0,5,True)
-assert position()==(1,1),position()
+assert position()==(1,2),position()
 assert abs(card.rectangle().left-(r.left+cell))<3
 print("PASS Escape",flush=True)
-drag(2,-1,8)
+drag(2,-2,8)
 col,row=position()
 assert col + 4 <= 4 or col >= 6 or row >= 2, "The snapped footprint overlaps the neighbor"
 print("PASS occupied target",position(),flush=True)
