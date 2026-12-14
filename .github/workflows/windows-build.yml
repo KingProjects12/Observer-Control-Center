@@ -70,7 +70,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Observer-2.7.1-win-x64
+          name: Observer-2.7.2-win-x64
           path: |
             dist/Observer.ControlCenter.exe
             dist/Observer.ControlCenter.exe.sha256
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Observer-2.7.1-win-x64
+          name: Observer-2.7.2-win-x64
           path: dist
       - uses: actions/setup-python@v5
         with:
@@ -99,3 +99,24 @@ jobs:
         with:
           name: desktop-widget-evidence
           path: widget-evidence/*.png
+  export-island:
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Observer-2.7.2-win-x64
+          path: dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pywinauto pillow
+      - name: Export CSV and XLSX from the Windows UI
+        run: python tools/test_export_island.py dist/Observer.ControlCenter.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: export-island-screenshots
+          path: export-evidence/*.png

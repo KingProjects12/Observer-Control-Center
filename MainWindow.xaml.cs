@@ -346,7 +346,37 @@ public partial class MainWindow : Window
         Height = Math.Max(MinHeight, Height + e.VerticalChange);
     }
 
-    // Exactly one visible surface at a time: the full console OR its compact island.
+    private bool _temporaryExportIsland;
+    private string? ExportLabel => _analyzer?.ExportLabel ?? _copyLabel;
+
+    private MiniIslandWindow EnsureIsland()
+    {
+        if (_island != null) return _island;
+        _island = new MiniIslandWindow(this);
+        _island.Closed += (_, _) => _island = null;
+        return _island;
+    }
+
+    private void SyncExportIsland()
+    {
+        if (_offlineUiCheck || _windowTransitionBusy) return;
+        string? label = ExportLabel;
+        if (label == null && _island == null) return;
+        var island = EnsureIsland();
+        island.SetExport(label);
+        RefreshWidgetIsland(_collector?.IsBusy == true || _analyzer?.IsBusy == true);
+        if (label != null && IsVisible && !island.IsVisible)
+        {
+            _temporaryExportIsland = true;
+            island.ShowDuringExport();
+        }
+        else if (label == null && _temporaryExportIsland)
+        {
+            _temporaryExportIsland = false;
+            island.Hide();
+        }
+    }
+
     private async void Island_Click(object sender, RoutedEventArgs e)
     {
         if (_windowTransitionBusy || !IsVisible) return;
@@ -354,21 +384,19 @@ public partial class MainWindow : Window
         BtnIsland.IsEnabled = false;
         try
         {
-            if (_island == null)
-            {
-                _island = new MiniIslandWindow(this);
-                _island.Closed += (_, _) => _island = null;
-            }
+            EnsureIsland();
+            _temporaryExportIsland = false;
             RefreshUpdateBanner();
             UpdateModuleSummary();
             await WindowMotion.FadeAsync(this, 0, 140);
             Hide();
-            await _island.ShowAnimatedAsync();
+            await EnsureIsland().ShowAnimatedAsync();
         }
         finally
         {
             BtnIsland.IsEnabled = true;
             _windowTransitionBusy = false;
+            SyncExportIsland();
         }
     }
 
@@ -395,6 +423,7 @@ public partial class MainWindow : Window
         finally
         {
             _windowTransitionBusy = false;
+            SyncExportIsland();
         }
     }
 

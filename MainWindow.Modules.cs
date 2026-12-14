@@ -57,6 +57,7 @@ public partial class MainWindow
             var arrow=new TextBlock{Text="›",FontSize=20,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,0,0)};
             arrow.SetResourceReference(TextBlock.ForegroundProperty,"Module_"+id+"_Fg");DockPanel.SetDock(arrow,Dock.Right);row.Children.Insert(1,arrow);
             _navigationTiles.Add((b,hint,arrow));
+            System.Windows.Automation.AutomationProperties.SetAutomationId(b, "Module_" + id);
             b.Content=row;b.Click+=(_,_)=>{if(_module==id)ToggleModule();else ShowModule(id);};ModuleTiles.Children.Add(b);_moduleButtons.Add(id,b);_moduleTitles[id]=T(en,ru);
         }
         SessionTitle.Text=T("Session results","Результаты сессии");SessionHint.Text=T("Actual observations","Фактические наблюдения");
@@ -72,6 +73,7 @@ public partial class MainWindow
         TrafficStatusColumn.Header=T("Status","Статус");
         _collector=new LegacyCollectorPanel(RouterIP.Text,vpn:true,embedded:true,offline:_offlineUiCheck);
         _analyzer=new AccessAnalyzerPanel(embedded:true);
+        _analyzer.ExportChanged += SyncExportIsland;
         _collector.LogLine+=ModuleLog;_analyzer.LogLine+=ModuleLog;
         _collector.StateChanged+=UpdateModuleSummary;_analyzer.StateChanged+=UpdateModuleSummary;
         _collector.NatReady+=(file,target)=>{_reportPath=file;_analyzer.SetInput(file,target);UpdateModuleSummary();};
@@ -175,25 +177,71 @@ public partial class MainWindow
         LogPanel.VerticalAlignment=logExpanded?VerticalAlignment.Stretch:VerticalAlignment.Top;
     }
     private void DashboardTableToggle_Click(object sender,RoutedEventArgs e){_tableExpanded=true;if(_page=="connections")ShowPage("overview");else Connections_Click(sender,e);}
-    private void DashboardExport_Click(object sender,RoutedEventArgs e)=>ExportDashboard();
+    private async void DashboardExport_Click(object sender,RoutedEventArgs e)=>await ExportDashboardAsync();
     private void ClearDashboardLog_Click(object sender,RoutedEventArgs e){_consoleItems.Clear();LogCount.Text="0 "+T("events","событий");}
     private void DashboardActions_Click(object sender,RoutedEventArgs e)
     {
         var menu=new ContextMenu{PlacementTarget=(UIElement)sender,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
         void Item(string label,RoutedEventHandler handler){var item=new MenuItem{Header=label};item.Click+=handler;menu.Items.Add(item);}
         Item(T("Import CSV","Импорт CSV"),Import_Click);
-        Item(T("Export displayed report CSV","Экспорт текущего CSV"),(_,_)=>ExportDashboard());
+        Item(T("Export displayed report CSV","Экспорт текущего CSV"),async (_,_)=>await ExportDashboardAsync());
         Item(T("Open report folder","Открыть папку отчётов"),Reports_Click);
         menu.IsOpen=true;
     }
-    private void ExportDashboard()
+    private CancellationTokenSource? _copyCts;
+    private string? _copyLabel;
+
+    private async Task ExportDashboardAsync()
     {
+        if (_copyCts != null) return;
         var file=_page=="connections"?_networkReport:_trafficReport;
         if(file==null||!File.Exists(file)){MessageBox.Show(this,T("No report loaded.","Отчёт не загружен."));return;}
         var dialog=new Microsoft.Win32.SaveFileDialog{Filter="CSV (*.csv)|*.csv",FileName=Path.GetFileName(file)};
         if(dialog.ShowDialog(this)!=true)return;
-        try{if(!string.Equals(Path.GetFullPath(file),Path.GetFullPath(dialog.FileName),StringComparison.OrdinalIgnoreCase))File.Copy(file,dialog.FileName,true);}
-        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){MessageBox.Show(this,ex.Message);}
+        var destination = Path.GetFullPath(dialog.FileName);
+        if (string.Equals(Path.GetFullPath(file), destination, StringComparison.OrdinalIgnoreCase)) return;
+        using var cts = new CancellationTokenSource();
+        _copyCts = cts;
+        _copyLabel = "CSV";
+        SyncExportIsland();
+        var progress = new Progress<int>(percent =>
+        {
+            if (!ReferenceEquals(_copyCts, cts)) return;
+            _copyLabel = $"CSV  {percent}%";
+            SyncExportIsland();
+        });
+        string? failure = null;
+        try { await Task.Run(() => CopyReport(file, destination, progress, cts.Token)); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failure = ex.Message; }
+        finally { _copyCts = null; _copyLabel = null; SyncExportIsland(); }
+        if (failure != null) MessageBox.Show(this, failure);
+    }
+
+    private static void CopyReport(string source, string destination, IProgress<int> progress, CancellationToken token)
+    {
+        string stage = Path.Combine(Path.GetDirectoryName(destination)!, Path.GetRandomFileName());
+        using var input = File.OpenRead(source);
+        var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (output)
+            {
+                long total = input.Length;
+                byte[] buffer = new byte[128 * 1024];
+                int last = -1, count;
+                while ((count = input.Read(buffer)) != 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    output.Write(buffer, 0, count);
+                    int percent = (int)(100d * input.Position / total);
+                    if (percent != last) { progress.Report(percent); last = percent; }
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            File.Move(stage, destination, overwrite:true);
+        }
+        finally { File.Delete(stage); }
     }
     private void SettingsMenu_Click(object sender,RoutedEventArgs e)
     {
@@ -212,22 +260,24 @@ public partial class MainWindow
     private string _islandOperation = "";
     private string _islandDetail = "";
     private bool _lastWasCollection;
+    private bool _lastOperationWasExport;
     private void UpdateModuleSummary()
     {
         if(_collector==null||_analyzer==null)return;
         bool collect=_collector.IsBusy,analyze=_analyzer.IsBusy,busy=collect||analyze;
         _collector.IsEnabled=!analyze;_analyzer.IsEnabled=!collect;
-        if (busy)
+        if (busy && (collect || _analyzer.ExportLabel == null))
         {
             _lastWasCollection = collect;
             _islandOperation = collect ? _collector.OperationName : _analyzer.OperationName;
             _islandDetail = collect && _collector.IsNatRunning && _collector.RouterCount > 0
                 ? $"{_collector.Processed}/{_collector.RouterCount}" : T("Running","В процессе");
         }
-        else if (_moduleStarted.HasValue)
+        else if (!busy && _moduleStarted.HasValue && !_lastOperationWasExport)
         {
             _islandDetail = _lastWasCollection ? _collector.Outcome : _analyzer.LastStatus.Split(':')[0];
         }
+        _lastOperationWasExport = _analyzer.ExportLabel != null;
         RefreshWidgetIsland(busy);
         if(busy&&_moduleStarted==null)_moduleStarted=DateTime.Now;
         if(!busy)_moduleStarted=null;
@@ -238,7 +288,7 @@ public partial class MainWindow
         _sessionValues[1].Text=_collector.RouterCount==0?"—":_collector.OfficeCount.ToString();
         _sessionValues[2].Text=_analyzer.OpenTcp?.ToString()??"—";
         _sessionValues[3].Text=_collector.RouterCount==0?"—":_collector.FailedCount+"/"+_collector.PartialCount;
-        ModuleSummary.Text=busy?_islandOperation+" · "+_islandDetail:T("Ready","Готово");
+        ModuleSummary.Text=_analyzer.ExportLabel is { } export ? _analyzer.OperationName+" · "+export : busy?_islandOperation+" · "+_islandDetail:T("Ready","Готово");
         ModuleProgressText.Text=(busy?(DateTime.Now-_moduleStarted!.Value).ToString(@"hh\:mm\:ss")+"  •  ":"")+_lastModuleLog;
         if(_issuesGrid!=null&&_issuesEmpty!=null)
         {
@@ -254,6 +304,7 @@ public partial class MainWindow
     private void ModuleStop_Click(object sender,RoutedEventArgs e){_collector?.Stop();_analyzer?.Stop();}
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
+        if (_copyCts != null) { _copyCts.Cancel(); e.Cancel = true; }
         if(_collector?.IsBusy==true||_analyzer?.IsBusy==true){ModuleStop_Click(this,new RoutedEventArgs());e.Cancel=true;AddLog(T("STOP: operation is finishing; close again when idle.","СТОП: завершаю операцию; закройте окно после остановки."));}
         base.OnClosing(e);
     }

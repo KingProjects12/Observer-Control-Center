@@ -21,7 +21,7 @@ public partial class MainWindow
     private UpdateNoticeWindow? _updateNotice;
     private string _updateMessage = UiText.T("Update repository has not been configured.", "Репозиторий обновлений ещё не задан.");
 
-    internal bool HasActiveOperation => _collector?.IsBusy == true || _analyzer?.IsBusy == true;
+    internal bool HasActiveOperation => _copyCts != null || _collector?.IsBusy == true || _analyzer?.IsBusy == true;
     internal string UpdatesRepository => _updateSettings.Repository;
     internal bool UpdatesAutoCheck => _updateSettings.AutoCheck;
     internal GitHubRelease? LatestUpdate => _latestRelease;
