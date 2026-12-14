@@ -163,7 +163,10 @@ if args.profile.endswith(".DesktopPreview"):
     change("Непрозрачность","70%")
     assert state()["Appearance"]["Opacity"]==70, state()
     change("Размер","1 × 1")
-    assert state()["Size"]=={"Columns":1,"Rows":1}
+    size = state()["Size"]
+    assert (size["Columns"],size["Rows"])==(1,1), size
+    r=card.rectangle()
+    assert abs(r.width()-r.height())<3, r
     print("PASS direct opacity and resize",flush=True)
     main.close()
     proc.wait(timeout=15)
