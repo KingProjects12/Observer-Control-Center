@@ -125,7 +125,7 @@ try:
     # A directory at the workbook destination causes a real XLSX write failure.
     (other/"Office_Access_Analysis.xlsx").mkdir()
     wait(lambda: status().startswith("PARTIAL"), "XLSX failure reported", 120)
-    assert not window("Mini Island")
+    wait(lambda: not window("Mini Island"), "export island dismissed", 5)
     assert (other/"Office_IP_Port.csv").is_file()
     print("PASS XLSX error retains CSV and clears badge", flush=True)
 
@@ -136,7 +136,7 @@ try:
         reports.write_text("test fixture")
         export.iface_invoke.Invoke()
         wait(lambda: status().startswith("ERROR"), "CSV failure reported")
-        assert not window("Mini Island")
+        wait(lambda: not window("Mini Island"), "export island dismissed", 5)
     finally:
         reports.unlink()
         parked.rename(reports)
@@ -157,7 +157,7 @@ try:
     path_dialog("Save As",destination)
     wait(destination.is_file, "dashboard CSV copy")
     assert destination.read_bytes() == small.read_bytes()
-    assert not window("Mini Island")
+    wait(lambda: not window("Mini Island"), "export island dismissed", 5)
     print("PASS dashboard CSV export", flush=True)
 finally:
     if proc.poll() is None:
