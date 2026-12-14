@@ -128,9 +128,34 @@ if args.profile.endswith(".DesktopPreview"):
         r=card.rectangle()
         mouse.click(button="right",coords=(r.left+28,r.top+28))
         item=until(lambda: menu_item(parent),"widget menu "+parent)
-        item.move_mouse_input()
-        child_item=until(lambda:menu_item(child), "submenu option "+child)
-        child_item.click_input()
+        rect=item.rectangle()
+        center=rect.mid_point()
+        mouse.move(coords=(center.x,center.y))
+        time.sleep(1)
+        def visible_option():
+            found=menu_item(child)
+            if found: return found
+            return None
+        child_item=visible_option()
+        if not child_item:
+            item.expand()
+            time.sleep(.4)
+            child_item=visible_option()
+        ImageGrab.grab().save(out/("opacity-menu.png" if child=="70%" else "size-menu.png"))
+        print("Menu",parent,rect,flush=True)
+        if child_item:
+            cp=child_item.rectangle().mid_point()
+            mouse.click(coords=(cp.x,cp.y))
+        else:
+            from pywinauto.uia_defines import IUIA
+            keyboard.send_keys("{RIGHT}{HOME}")
+            for _ in range(8):
+                el=IUIA().iuia.GetFocusedElement()
+                print("Focused",el.CurrentName,flush=True)
+                if el.CurrentName==child: break
+                keyboard.send_keys("{DOWN}")
+            assert el.CurrentName==child
+            keyboard.send_keys("{ENTER}")
         time.sleep(.4)
         card=until(lambda:next((w for w in ui.windows(process=proc.pid) if w.window_text()=="Роутеры"),None),"restored router card")
     def state():
