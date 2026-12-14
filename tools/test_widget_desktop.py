@@ -97,25 +97,35 @@ if args.resumed_pid:
 else:
     proc,main,card = start()
 r=card.rectangle()
-cell=r.width()*166/324
+dpi = u.GetDpiForWindow(card.handle)
+cell = 83*dpi/96
+assert abs(r.width()-324*dpi/96)<2 and abs(r.height()-158*dpi/96)<2, "Card size changed"
+legacy_bytes = layout.read_bytes()
 print("Primary desktop",u.GetSystemMetrics(0),u.GetSystemMetrics(1),"dpi",u.GetDpiForWindow(card.handle),"monitors",u.GetSystemMetrics(80),flush=True)
 time.sleep(.7)
 snap(card,"routers.png")
 drag(0,1,12)
 assert position()==(0,1),position()
-print("PASS slow drag",flush=True)
+backup = layout.with_name("widgets.json.v1.bak")
+assert backup.read_bytes() == legacy_bytes, "Original layout backup"
+saved = json.loads(layout.read_text(encoding="utf-8-sig"))
+neighbor = next(w for w in saved["Widgets"] if w["Id"].lower() == ids[1])
+assert saved["SchemaVersion"] == 2 and (neighbor["Column"],neighbor["Row"]) == (4,0)
+assert abs(card.rectangle().top-r.top-cell)<2, "Vertical half-step distance"
+print("PASS old layout migration, card size and slow drag",flush=True)
 if args.resumed_pid:
     sys.exit(0)
 drag(1,0,1)
 assert position()==(1,1),position()
+assert abs(card.rectangle().left-r.left-cell)<2, "Horizontal half-step distance"
 print("PASS fast drag",flush=True)
 drag(1,0,5,True)
 assert position()==(1,1),position()
 assert abs(card.rectangle().left-(r.left+cell))<3
 print("PASS Escape",flush=True)
-drag(1,-1,8)
+drag(2,-1,8)
 col,row=position()
-assert not (row==0 and col<=2<col+2)
+assert col + 4 <= 4 or col >= 6 or row >= 2, "The snapped footprint overlaps the neighbor"
 print("PASS occupied target",position(),flush=True)
 point=(u.GetSystemMetrics(0)-60,u.GetSystemMetrics(1)//2)
 owner=ui.from_point(*point)
