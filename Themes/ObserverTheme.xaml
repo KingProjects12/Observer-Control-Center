@@ -392,10 +392,23 @@
     <Setter Property="Foreground" Value="{DynamicResource TextMain}"/>
     <Setter Property="Padding" Value="12,8"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
-      <Border x:Name="MenuSurface" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}">
-        <DockPanel><TextBlock x:Name="MenuCheck" DockPanel.Dock="Left" Text="✓" Visibility="Collapsed" Foreground="{DynamicResource Accent}" Margin="0,0,8,0"/><ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/></DockPanel>
-      </Border>
+      <Grid>
+        <Border x:Name="MenuSurface" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}">
+          <DockPanel>
+            <TextBlock x:Name="MenuCheck" DockPanel.Dock="Left" Text="✓" Visibility="Collapsed" Foreground="{DynamicResource Accent}" Margin="0,0,8,0"/>
+            <TextBlock x:Name="SubmenuArrow" DockPanel.Dock="Right" Text="›" Visibility="Collapsed" Margin="12,0,0,0"/>
+            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+          </DockPanel>
+        </Border>
+        <Popup x:Name="PART_Popup" Placement="Right" PlacementTarget="{Binding ElementName=MenuSurface}"
+               IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Focusable="False" AllowsTransparency="True">
+          <Border Padding="6" Background="{DynamicResource Tone_10161B}" BorderBrush="{DynamicResource Tone_34515D}" BorderThickness="1" CornerRadius="10">
+            <ScrollViewer CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/></ScrollViewer>
+          </Border>
+        </Popup>
+      </Grid>
       <ControlTemplate.Triggers>
+        <Trigger Property="HasItems" Value="True"><Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible"/></Trigger>
         <Trigger Property="IsChecked" Value="True"><Setter TargetName="MenuCheck" Property="Visibility" Value="Visible"/></Trigger>
         <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="MenuSurface" Property="Background" Value="{DynamicResource Tone_16313A}"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource Tone_71808C}"/></Trigger>

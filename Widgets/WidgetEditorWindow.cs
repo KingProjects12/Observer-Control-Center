@@ -13,7 +13,6 @@ internal sealed class WidgetEditorWindow : Window
     private readonly ComboBox _size=new();
     private readonly int _cols=WidgetDesktop.Columns,_rows=WidgetDesktop.Rows;
     private const double Cell=WidgetDesktop.Cell, Gap=WidgetDesktop.Gap;
-    private static readonly WidgetSize[] Sizes={new(1,1),new(2,1),new(1,2),new(2,2),new(3,2),new(2,3)};
     internal WidgetLayout Result{get;}
     internal WidgetEditorWindow(WidgetLayout layout,Func<WidgetKind,WidgetReading> read)
     {
@@ -32,7 +31,7 @@ internal sealed class WidgetEditorWindow : Window
         var side=new StackPanel{Width=280,Margin=new Thickness(14,0,0,0)};
         var scroll=new ScrollViewer{Content=side,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};DockPanel.SetDock(scroll,Dock.Right);root.Children.Add(scroll);
         side.Children.Add(new TextBlock{Text=UiText.T("Widget gallery","Галерея виджетов"),FontSize=17,FontWeight=FontWeights.SemiBold});
-        _size.ItemsSource=Sizes.Select(v=>$"{v.Columns} × {v.Rows}").ToArray();_size.SelectedIndex=1;side.Children.Add(_size);
+        _size.ItemsSource=WidgetSize.Choices.Select(v=>$"{v.Columns} × {v.Rows}").ToArray();_size.SelectedIndex=1;side.Children.Add(_size);
         foreach(var kind in Enum.GetValues<WidgetKind>())
         {
             var k=kind;
@@ -59,7 +58,7 @@ internal sealed class WidgetEditorWindow : Window
     }
     private void Add(WidgetKind kind)
     {
-        var size=Sizes[Math.Max(0,_size.SelectedIndex)];
+        var size=WidgetSize.Choices[Math.Max(0,_size.SelectedIndex)];
         for(int r=0;r<_rows;r++)for(int c=0;c<_cols;c++)
         {
             var w=new WidgetInstance{Kind=kind,MonitorId="primary",Column=c,Row=r,Size=size};
@@ -94,7 +93,7 @@ internal sealed class WidgetEditorWindow : Window
             grip.DragCompleted+=(_,e)=>{marker.Visibility=Visibility.Collapsed;if(valid&&!e.Canceled)Replace(proposed);};
             var menu=new ContextMenu();void Item(string text,Action a){var item=new MenuItem{Header=text};item.Click+=(_,_)=>a();menu.Items.Add(item);}
             Item(UiText.T("Configure…","Настроить…"),()=>{var d=new WidgetOptionsWindow(w,_read(w.Kind)){Owner=this};if(d.ShowDialog()==true)Replace(d.Result);});
-            foreach(var size in Sizes){var z=size;Item($"{z.Columns} × {z.Rows}",()=>{if(WidgetGrid.TryMove(w,w.Column,w.Row,z,"primary",Result.Widgets,_cols,_rows,out var next))Replace(next);else _hint.Text=UiText.T("Size unavailable or position locked.","Размер недоступен или положение закреплено.");});}
+            foreach(var size in WidgetSize.Choices){var z=size;Item($"{z.Columns} × {z.Rows}",()=>{if(WidgetGrid.TryMove(w,w.Column,w.Row,z,"primary",Result.Widgets,_cols,_rows,out var next))Replace(next);else _hint.Text=UiText.T("Size unavailable or position locked.","Размер недоступен или положение закреплено.");});}
             Item(UiText.T("Lock / unlock","Закрепить / открепить"),()=>Replace(w with{Locked=!w.Locked}));
             Item(UiText.T("Remove","Удалить"),()=>{Result.Widgets.RemoveAll(x=>x.Id==w.Id);Render();});frame.ContextMenu=menu;
             Canvas.SetLeft(frame,w.Column*Cell+Gap/2);Canvas.SetTop(frame,w.Row*Cell+Gap/2);_canvas.Children.Add(frame);

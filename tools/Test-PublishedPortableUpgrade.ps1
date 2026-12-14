@@ -36,6 +36,12 @@ function InvokeControl($control) {
 Invoke-WebRequest (ReleaseUrl $Previous) -OutFile $exe -UseBasicParsing
 if ((Get-FileHash $exe).Hash -ne (ExpectedHash $Previous)) { throw 'Old portable hash mismatch' }
 $expectedHash = ExpectedHash $Expected
+python tools/test_widget_desktop.py $exe --seed
+if ($LASTEXITCODE) { throw 'Could not seed the isolated widget profile' }
+$layout = Join-Path $env:LOCALAPPDATA 'ObserverControlCenter/widgets.json'
+$oldLayoutHash = (Get-FileHash $layout).Hash
+$oldHash = (Get-FileHash $exe).Hash
+$confirmed = $false
 $old = Start-Process $exe -PassThru
 InvokeControl (WaitControl $old.Id 'BtnUpdates')
 InvokeControl (WaitControl $old.Id 'CheckButton')
@@ -50,6 +56,20 @@ $end = (Get-Date).AddSeconds(90)
 do {
     $new = Get-Process -Name 'Observer.ControlCenter' -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old.Id -and $_.Path -eq $exe } | Select-Object -First 1
     if ($new) { break }
+    if (!$confirmed) {
+        $root = [Windows.Automation.AutomationElement]::RootElement
+        $title = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Open File - Security Warning')
+        $warning = $root.FindFirst([Windows.Automation.TreeScope]::Children, $title)
+        if ($warning) {
+            if ((Get-FileHash $exe).Hash -ne $expectedHash) { throw 'Unexpected file at relaunch prompt' }
+            $backup = @(Get-ChildItem "$exe.*.bak")
+            if ($backup.Count -ne 1 -or (Get-FileHash $backup[0].FullName).Hash -ne $oldHash) { throw 'Old EXE backup mismatch' }
+            Write-Host "Replacement verified against public SHA-256; old binary retained in backup."
+            python tools/confirm_test_portable.py $exe $warning.Current.NativeWindowHandle
+            if ($LASTEXITCODE) { throw 'Could not confirm this single file in the Windows dialog' }
+            $confirmed = $true
+        }
+    }
     Start-Sleep -Milliseconds 500
 } while ((Get-Date) -lt $end)
 if (!$new) { throw 'Updated application did not relaunch' }
@@ -57,4 +77,8 @@ $null = WaitControl $new.Id 'BtnUpdates'
 if ((Get-FileHash $exe).Hash -ne $expectedHash) { throw 'Installed file hash mismatch' }
 if ((Get-Item $exe).VersionInfo.ProductVersion.Split('+')[0] -ne $Expected.TrimStart('v')) { throw 'Installed version mismatch' }
 Write-Host "Confirmed replacement and relaunch of $Expected SHA-256 $expectedHash"
+if ((Get-FileHash $layout).Hash -ne $oldLayoutHash) { throw 'Existing widget layout changed during update' }
+Write-Host 'Existing widget settings survived the update'
+python tools/test_widget_desktop.py $exe --resumed-pid $new.Id
+if ($LASTEXITCODE) { throw 'Desktop drag failed in relaunched Portable' }
 $new.CloseMainWindow() | Out-Null

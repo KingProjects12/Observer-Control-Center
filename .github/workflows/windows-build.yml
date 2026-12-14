@@ -2,6 +2,7 @@ name: Windows build, update tests and portable artifact
 on:
   push:
     branches: [main]
+    paths-ignore: ['.github/release-requests/**']
   pull_request:
 permissions:
   contents: read
@@ -69,7 +70,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Observer-2.7.0-win-x64
+          name: Observer-2.7.1-win-x64
           path: |
             dist/Observer.ControlCenter.exe
             dist/Observer.ControlCenter.exe.sha256
@@ -77,3 +78,24 @@ jobs:
             dist/Observer-Control-Center-Setup-*.exe.sha256
           if-no-files-found: error
           retention-days: 30
+  desktop:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Observer-2.7.1-win-x64
+          path: dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install desktop test dependencies
+        run: python -m pip install pywinauto pillow
+      - name: Drag desktop cards and check restored settings
+        run: python tools/test_widget_desktop.py dist/Observer.ControlCenter.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-widget-evidence
+          path: widget-evidence/*.png

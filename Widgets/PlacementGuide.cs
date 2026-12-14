@@ -20,7 +20,7 @@ internal sealed class PlacementGuide : Window
         ShowActivated = false;
         Focusable = false;
         IsHitTestVisible = false;
-        Topmost = true;
+        Topmost = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = area.Left;
         Top = area.Top;
@@ -40,13 +40,24 @@ internal sealed class PlacementGuide : Window
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
     private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 
+    [DllImport("user32.dll", SetLastError=true)]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+
+    internal void ShowBehind(Window card)
+    {
+        Show();
+        const uint keepSize = 0x0001, keepPosition = 0x0002, noActivate = 0x0010;
+        SetWindowPos(new WindowInteropHelper(this).Handle, new WindowInteropHelper(card).Handle,
+            0, 0, 0, 0, keepSize | keepPosition | noActivate);
+    }
+
     internal void Mark(WidgetInstance? target) => _drawing.Mark(target);
 
     private sealed class GridDrawing : FrameworkElement
     {
-        private readonly Pen _edge = new(new SolidColorBrush(Color.FromArgb(76, 210, 222, 236)), 1);
-        private readonly Brush _fill = new SolidColorBrush(Color.FromArgb(16, 120, 136, 160));
-        private readonly Pen _selected = new(Brushes.LightSkyBlue, 3);
+        private readonly Pen _edge = new(new SolidColorBrush(Color.FromArgb(48, 210, 222, 236)), 1);
+        private readonly Brush _fill = new SolidColorBrush(Color.FromArgb(12, 120, 136, 160));
+        private readonly Pen _selected = new(Brushes.LightSkyBlue, 2);
         private readonly Brush _highlight = new SolidColorBrush(Color.FromArgb(52, 112, 192, 255));
         private WidgetInstance? _target;
 
