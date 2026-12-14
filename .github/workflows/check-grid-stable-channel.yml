@@ -1,0 +1,59 @@
+name: Read the installed Portable's update status
+on:
+  push:
+    branches: [verify/fine-grid-stable-channel]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Open the published 2.7.1 and check for updates
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+          $release = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases/latest"
+          Write-Host "GitHub stable channel: $($release.tag_name); prerelease: $($release.prerelease)"
+          $exe = Join-Path $env:RUNNER_TEMP 'Observer.ControlCenter.exe'
+          curl.exe -fLsS "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v2.7.1/Observer.ControlCenter.exe" -o $exe
+          if ($LASTEXITCODE -or (Get-FileHash $exe).Hash -ne '1769627f51abb091325d3df4a8c9f1ec81f55bc8af82e7696d80f96a0c96d50c') { throw 'Published 2.7.1 hash mismatch' }
+          function FindControl($processId, $controlId) {
+              $root = [Windows.Automation.AutomationElement]::RootElement
+              $owner = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$processId)
+              $id = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, [string]$controlId)
+              foreach ($window in $root.FindAll([Windows.Automation.TreeScope]::Children, $owner)) {
+                  $control = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $id)
+                  if ($control -and $control.Current.IsEnabled -and !$control.Current.IsOffscreen) { return $control }
+              }
+          }
+          function WaitControl($processId, $controlId) {
+              $end = (Get-Date).AddSeconds(75)
+              do {
+                  $control = FindControl $processId $controlId
+                  if ($control) { return $control }
+                  Start-Sleep -Milliseconds 400
+              } while ((Get-Date) -lt $end)
+              throw "Missing window control $controlId for PID $processId"
+          }
+          function InvokeControl($control) {
+              $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+          }
+          
+          $proc = Start-Process $exe -PassThru
+          try {
+              InvokeControl (WaitControl $proc.Id 'BtnUpdates')
+              InvokeControl (WaitControl $proc.Id 'CheckButton')
+              $end = (Get-Date).AddSeconds(90)
+              do {
+                  $field = FindControl $proc.Id 'StatusText'
+                  if ($field) { $msg = $field.Current.Name }
+                  if ($msg -match 'up to date: 2\.7\.1') { break }
+                  Start-Sleep -Milliseconds 250
+              } while ((Get-Date) -lt $end)
+              Write-Host "Observer 2.7.1 after Check now: $msg"
+              if ($msg -notmatch 'up to date: 2\.7\.1' -or (FindControl $proc.Id 'InstallButton')) { throw 'Unexpected public channel update result' }
+              Write-Host 'No install button offered.'
+          } finally { $proc.CloseMainWindow() | Out-Null }
+          
