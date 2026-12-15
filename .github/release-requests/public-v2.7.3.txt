@@ -1,0 +1,1 @@
+Publish Observer 2.7.3 from 80aba2ccc502119088bb94ee7f08598ac56bc63c after Windows desktop, export and build checks in run 49501057065.
