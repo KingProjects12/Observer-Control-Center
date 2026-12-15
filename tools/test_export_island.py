@@ -165,6 +165,16 @@ def path_dialog(title, path):
         wait(lambda: field.window_text() == str(path), "file name pasted")
         accept = wait(lambda: element(dialog.handle, "1"), "Open or Save button")
         accept.iface_invoke.Invoke()
+        # On Windows 11 the first Open/Save can navigate to the pasted directory
+        # and leave the basename in the field. Confirm that visible selection.
+        def navigated_or_closed():
+            if not win32gui.IsWindowVisible(dialog.handle):
+                return True
+            return any(edit.window_text() == path.name for edit in dialog.descendants(class_name="Edit"))
+        wait(navigated_or_closed, "dialog completed or navigated to destination")
+        if win32gui.IsWindowVisible(dialog.handle):
+            accept = wait(lambda: element(dialog.handle, "1"), "confirm file in destination folder")
+            accept.iface_invoke.Invoke()
     try:
         wait(lambda: not win32gui.IsWindowVisible(dialog.handle), "file dialog closed: "+title, 10)
     except AssertionError:
