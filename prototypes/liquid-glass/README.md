@@ -1,0 +1,7 @@
+# Observer 3.0 · Liquid Glass
+
+Изолированный прототип одного экрана на C++17, Qt Quick и QML. Данные встроены в экран. Dock переключает сводку, роутеры и события. Верхний островок раскрывает состояние резервного канала. Также работают клавиши 1–3 и Esc.
+
+Скачайте артефакт **ObserverGlass-Windows-x64** из проверки ветки. Распакуйте **ObserverGlass.exe** и запустите. Для запуска нужен Windows x64 с системным tar.exe (Windows 10 1809 или новее). При обычном завершении программа удаляет свою временную папку. Glass-поверхности отрисовываются самим Qt, включая Windows без системного размытия.
+
+The distributed PE32+ launcher contains the Qt Quick view and its unmodified shared runtime as an embedded ZIP. At launch it extracts this runtime to a new private per-launch temporary directory. Qt and the MSVC runtime are deployed app-local there. No SDK, separate DLLs alongside the downloaded EXE, administrator rights, installation or network access are required. To work with a different compatible Qt build, build the view directly using the CMake project and deploy your own runtime with windeployqt. Qt v6.8.3 source and licenses are available in the [Qt source archive](https://download.qt.io/archive/qt/6.8/6.8.3/single/) and the [Qt source tree](https://github.com/qt/qtbase/tree/v6.8.3/LICENSES). Distribution notices are included with the runtime. The program does not load Observer settings or call its collector or updater.
