@@ -11,10 +11,12 @@ import time
 from zipfile import ZipFile
 
 import win32gui
+import win32con
+import win32clipboard
 from pywintypes import com_error
 from win32com.client import Dispatch
 from PIL import ImageGrab
-from pywinauto import Desktop
+from pywinauto import Desktop, keyboard
 from pywinauto.controls.uiawrapper import UIAWrapper
 from pywinauto.uia_defines import IUIA
 from pywinauto.uia_element_info import UIAElementInfo
@@ -137,17 +139,38 @@ def path_dialog(title, path):
         for edit in dialog.descendants(class_name="Edit"):
             parent = edit.parent()
             while parent and parent.handle != dialog.handle:
-                if parent.control_id() == 1148 or parent.friendly_class_name() == "ComboBox":
+                if parent.control_id() == 1148:
                     return edit
                 parent = parent.parent()
         return None
 
-    field = wait(filename_field, "File name edit in common dialog")
-    field.set_edit_text(str(path))
-    wait(lambda: field.window_text() == str(path), "file dialog contains the full destination path")
-    accept = wait(lambda: element(dialog.handle, "1"), "Open or Save button")
-    accept.iface_invoke.Invoke()
-    wait(lambda: not win32gui.IsWindowVisible(dialog.handle), "file dialog closed: "+title)
+    field = wait(filename_field, "File name edit in common dialog", 10)
+    win32clipboard.OpenClipboard()
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardText(str(path), win32con.CF_UNICODETEXT)
+    finally:
+        win32clipboard.CloseClipboard()
+
+    if win32gui.GetForegroundWindow() == dialog.handle:
+        keyboard.send_keys("%n^a^v")
+        wait(lambda: field.window_text() == str(path), "file name pasted")
+        keyboard.send_keys("{ENTER}")
+    else:
+        print("Native dialog in background", title, "field", field.control_id(), flush=True)
+        field.select_text(0, -1)
+        field.send_message(win32con.WM_PASTE)
+        wait(lambda: field.window_text() == str(path), "file name pasted")
+        accept = wait(lambda: element(dialog.handle, "1"), "Open or Save button")
+        accept.iface_invoke.Invoke()
+    try:
+        wait(lambda: not win32gui.IsWindowVisible(dialog.handle), "file dialog closed: "+title, 10)
+    except AssertionError:
+        print("Dialog windows:", [(w.window_text(), w.class_name()) for w in win.windows(process=proc.pid)], flush=True)
+        print("Dialog controls:", [(w.class_name(), w.control_id(), w.window_text()) for w in dialog.descendants()
+                                    if w.class_name() in ("Button", "Static", "Edit", "ComboBox")], flush=True)
+        ImageGrab.grab().save(evidence/("dialog-" + title + ".png"))
+        raise
     print("PASS native file dialog", title, path.name, flush=True)
 
 
