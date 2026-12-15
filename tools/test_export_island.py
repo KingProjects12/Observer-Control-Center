@@ -16,7 +16,7 @@ import win32gui
 from pywintypes import com_error
 from win32com.client import Dispatch
 from PIL import ImageGrab
-from pywinauto import Desktop, keyboard
+from pywinauto import Desktop, keyboard, mouse
 from pywinauto.controls.uiawrapper import UIAWrapper
 from pywinauto.uia_defines import IUIA
 from pywinauto.uia_element_info import UIAElementInfo
@@ -100,6 +100,9 @@ def status():
     return element(main.handle, "AccessStatus").window_text()
 
 
+explorer_states = set()
+
+
 def explorer_for(path, select_file=False):
     for shell_window in Dispatch("Shell.Application").Windows():
         try:
@@ -107,15 +110,35 @@ def explorer_for(path, select_file=False):
             directory = path.parent if select_file else path
             if Path(document.Folder.Self.Path) != directory:
                 continue
-            if not select_file or any(Path(item.Path) == path for item in document.SelectedItems()):
+            if not select_file:
                 return shell_window
+            try:
+                selected = document.SelectedItems
+                if not hasattr(selected, "Count"):
+                    selected = selected()
+                paths = [Path(selected.Item(i).Path) for i in range(selected.Count)]
+                if path in paths:
+                    return shell_window
+                state = tuple(map(str, paths))
+            except (com_error, AttributeError, TypeError) as exc:
+                state = str(exc)
+            if state not in explorer_states:
+                print("Explorer selection in", directory.name, state, flush=True)
+                explorer_states.add(state)
+            # Explorer also exposes the selected row to UI Automation.
+            for row in Desktop(backend="uia").window(handle=shell_window.HWND).descendants(control_type="ListItem"):
+                if row.window_text() in (path.name, path.stem) and row.is_selected():
+                    return shell_window
         except (com_error, AttributeError, TypeError):
             continue
 
 
 def path_dialog(title, path):
     dialog = wait(lambda: window(title), title)
-    dialog.set_focus()
+    if win32gui.GetForegroundWindow() != dialog.handle:
+        bounds = dialog.rectangle()
+        mouse.click(coords=(bounds.left + bounds.width() // 2, bounds.top + 15))
+    wait(lambda: win32gui.GetForegroundWindow() == dialog.handle, "file dialog active")
     keyboard.send_keys("%n^a")  # File name in the English Windows common dialog.
     win32clipboard.OpenClipboard()
     try:

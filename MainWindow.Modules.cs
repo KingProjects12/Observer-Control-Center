@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -239,14 +240,21 @@ public partial class MainWindow
 
         try
         {
-            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(explorer, "/select,\"" + _lastExportedCsv + "\"")
-            {
-                UseShellExecute = false
-            });
+            Marshal.ThrowExceptionForHR(SHParseDisplayName(_lastExportedCsv!, IntPtr.Zero, out var item, 0, out _));
+            try { Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(item, 0, IntPtr.Zero, 0)); }
+            finally { Marshal.FreeCoTaskMem(item); }
         }
-        catch (System.ComponentModel.Win32Exception ex) { MessageBox.Show(this, ex.Message); }
+        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            MessageBox.Show(this, ex.Message);
+        }
     }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SHParseDisplayName(string name, IntPtr bindContext, out IntPtr item, uint attributes, out uint actualAttributes);
+
+    [DllImport("shell32.dll", ExactSpelling = true)]
+    private static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr children, uint flags);
 
     private static void CopyReport(string source, string destination, IProgress<int> progress, CancellationToken token)
     {
