@@ -136,14 +136,18 @@ def explorer_for(path, select_file=False):
 def path_dialog(title, path):
     dialog = wait(lambda: window(title), title)
     def filename_field():
-        for edit in dialog.descendants(class_name="Edit"):
-            if edit.control_id() == 1148 or (title == "Save As" and edit.window_text().lower().endswith(".csv")):
+        edits = dialog.descendants(class_name="Edit")
+        for edit in edits:
+            if edit.control_id() in (1148, 1001) or edit.window_text() in (small.name, small.stem):
                 return edit
             parent = edit.parent()
             while parent and parent.handle != dialog.handle:
                 if parent.control_id() == 1148:
                     return edit
                 parent = parent.parent()
+        for edit in edits:
+            if edit.parent().class_name() == "ComboBox" and edit.is_visible():
+                return edit
         return None
 
     win32clipboard.OpenClipboard()
@@ -158,6 +162,15 @@ def path_dialog(title, path):
         wait(lambda: any(edit.window_text() == str(path) for edit in dialog.descendants(class_name="Edit")), "file name pasted")
         keyboard.send_keys("{ENTER}")
     else:
+        native = Desktop(backend="uia").window(handle=dialog.handle)
+        print("File fields:", [(item.element_info.automation_id, item.window_text()) for item in native.descendants(control_type="Edit")], flush=True)
+        # Modern Save As creates its native edit on focus. The File name combo
+        # identifies it even when the shell omits the CSV extension.
+        if title == "Save As":
+            for combo in native.descendants(control_type="ComboBox"):
+                if combo.element_info.automation_id == "FileNameControlHost" or "File name" in combo.window_text():
+                    combo.set_focus()
+                    break
         field = wait(filename_field, "File name edit in common dialog", 10)
         print("Native dialog in background", title, "field", field.control_id(), flush=True)
         field.send_message(win32con.EM_SETSEL, 0, -1)
@@ -170,7 +183,7 @@ def path_dialog(title, path):
         def navigated_or_closed():
             if not win32gui.IsWindowVisible(dialog.handle):
                 return True
-            return any(edit.window_text() == path.name for edit in dialog.descendants(class_name="Edit"))
+            return any(edit.window_text() in (path.name, path.stem) for edit in dialog.descendants(class_name="Edit"))
         wait(navigated_or_closed, "dialog completed or navigated to destination")
         if win32gui.IsWindowVisible(dialog.handle):
             accept = wait(lambda: element(dialog.handle, "1"), "confirm file in destination folder")
