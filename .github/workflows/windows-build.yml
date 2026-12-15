@@ -119,7 +119,7 @@ jobs:
           architecture: 'x64'
       - run: python -m pip install pywinauto pillow
       - name: Export CSV and XLSX from the Windows UI
-        run: python tools/test_export_island.py dist/Observer.ControlCenter.exe
+        run: python tools/test_export_island.py dist/Observer.ControlCenter.exe ${{ matrix.os == 'windows-11-arm' && '--try-scale-125' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

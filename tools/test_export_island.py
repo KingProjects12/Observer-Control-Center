@@ -10,6 +10,7 @@ import sys
 import time
 from zipfile import ZipFile
 
+import win32con
 import win32clipboard
 import win32gui
 from pywintypes import com_error
@@ -31,6 +32,7 @@ def wait(read, description, seconds=60):
     raise AssertionError(description)
 
 
+sys.stdout.reconfigure(encoding="utf-8")
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
 reports = Path(os.environ["LOCALAPPDATA"]) / "KeeneticObserver" / "Results"
 fixture = reports / "export-island-fixture"
@@ -44,6 +46,32 @@ with (fixture / "01_All_Connections.csv").open("w") as stream:
     for port in range(1, count+1):
         stream.write(f"2026-01-01;1;Office;192.0.2.5;203.0.113.1;{port};TCP\n")
 
+def select_desktop_scale():
+    """Try the regular Windows 11 Display Settings control on this disposable desktop."""
+    os.startfile("ms-settings:display")
+    desktop = Desktop(backend="uia")
+    settings = desktop.window(title="Settings")
+    try:
+        settings.wait("visible", timeout=15)
+        def scale_combo():
+            for combo in settings.descendants(control_type="ComboBox"):
+                if "scale" in (combo.window_text() + combo.element_info.automation_id).lower():
+                    return combo
+        combo = wait(scale_combo, "Display Settings scale control", 8)
+        combo.expand()
+        option = wait(lambda: next((item for item in settings.descendants(control_type="ListItem")
+                                    if item.window_text().startswith("125%")), None), "125% scale choice", 5)
+        option.select()
+        time.sleep(2)
+    except Exception as error:
+        print("Display Settings:", str(error), flush=True)
+    finally:
+        if settings.exists(timeout=1):
+            settings.close()
+
+
+if "--try-scale-125" in sys.argv:
+    select_desktop_scale()
 proc = subprocess.Popen([str(Path(sys.argv[1]).resolve())])
 win = Desktop(backend="win32")
 uia = IUIA().iuia
@@ -92,7 +120,7 @@ def path_dialog(title, path):
     win32clipboard.OpenClipboard()
     try:
         win32clipboard.EmptyClipboard()
-        win32clipboard.SetClipboardText(str(path))
+        win32clipboard.SetClipboardText(str(path), win32con.CF_UNICODETEXT)
     finally:
         win32clipboard.CloseClipboard()
     keyboard.send_keys("^v")
