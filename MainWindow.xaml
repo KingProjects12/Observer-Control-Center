@@ -196,7 +196,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="0"/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
         <Border Grid.Column="0" Style="{StaticResource CardBorder}" Padding="13">
           <Grid>
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <Grid Grid.Row="0" Margin="2,0,2,12">
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="210"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel VerticalAlignment="Center">
@@ -207,7 +207,11 @@
                        ToolTip="{x:Static loc:UiText.X039}" Margin="5,0,8,0"/>
               <StackPanel Grid.Column="2" Orientation="Horizontal"><Button x:Name="DashboardTableToggle" Style="{StaticResource FlatButton}" Click="DashboardTableToggle_Click" Margin="0,0,8,0"/><Button x:Name="DashboardExport" Style="{StaticResource FlatButton}" Click="DashboardExport_Click" Margin="0,0,8,0"/><Button x:Name="DashboardActions" Content="⋯" Style="{StaticResource FlatButton}" Click="DashboardActions_Click"/><Button x:Name="DashboardCollapse" Content="⌃" Style="{StaticResource FlatButton}" Click="DashboardCollapse_Click" Margin="8,0,0,0"/></StackPanel>
             </Grid>
-            <DataGrid Grid.Row="1" x:Name="TrafficGrid" AlternationCount="2" Visibility="Visible" RowHeight="36" FontSize="13" GridLinesVisibility="Horizontal">
+            <DockPanel x:Name="CsvReceipt" Grid.Row="1" Visibility="Collapsed" Margin="2,0,2,8">
+              <Button x:Name="RevealExportedCsv" DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Click="RevealExportedCsv_Click"/>
+              <TextBlock x:Name="CsvReceiptText" VerticalAlignment="Center" Margin="0,0,8,0" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <DataGrid Grid.Row="2" x:Name="TrafficGrid" AlternationCount="2" Visibility="Visible" RowHeight="36" FontSize="13" GridLinesVisibility="Horizontal">
               <DataGrid.Columns>
                 <DataGridTextColumn Header="#" Width="44" Binding="{Binding Rank}"/>
                 <DataGridTextColumn Header="{x:Static loc:UiText.X041}" MinWidth="150" Width="*" Binding="{Binding Name}"/>
@@ -217,7 +221,7 @@
                 <DataGridTextColumn Header="{x:Static loc:UiText.X044}" Width="*" Binding="{Binding Total}"/><DataGridTextColumn x:Name="TrafficStatusColumn" Width="*" Binding="{Binding Status}"/>
               </DataGrid.Columns>
             </DataGrid>
-            <DataGrid Grid.Row="1" x:Name="ConnectionsGrid" Visibility="Collapsed" AutoGenerateColumns="True" AlternationCount="2" RowHeight="36" FontSize="13" GridLinesVisibility="Horizontal"/>
+            <DataGrid Grid.Row="2" x:Name="ConnectionsGrid" Visibility="Collapsed" AutoGenerateColumns="True" AlternationCount="2" RowHeight="36" FontSize="13" GridLinesVisibility="Horizontal"/>
           </Grid>
         </Border>
         <Border Grid.Column="2" Visibility="Collapsed" Style="{StaticResource CardBorder}" Padding="14">

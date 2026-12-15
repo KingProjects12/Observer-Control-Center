@@ -1,4 +1,6 @@
 """Exercise the shipping Portable and the actual export buttons on a disposable Windows desktop."""
+import ctypes
+import platform
 import csv
 import os
 from pathlib import Path
@@ -10,6 +12,8 @@ from zipfile import ZipFile
 
 import win32clipboard
 import win32gui
+from pywintypes import com_error
+from win32com.client import Dispatch
 from PIL import ImageGrab
 from pywinauto import Desktop, keyboard
 from pywinauto.controls.uiawrapper import UIAWrapper
@@ -68,6 +72,19 @@ def status():
     return element(main.handle, "AccessStatus").window_text()
 
 
+def explorer_for(path, select_file=False):
+    for shell_window in Dispatch("Shell.Application").Windows():
+        try:
+            document = shell_window.Document
+            directory = path.parent if select_file else path
+            if Path(document.Folder.Self.Path) != directory:
+                continue
+            if not select_file or any(Path(item.Path) == path for item in document.SelectedItems()):
+                return shell_window
+        except (com_error, AttributeError, TypeError):
+            continue
+
+
 def path_dialog(title, path):
     dialog = wait(lambda: window(title), title)
     dialog.set_focus()
@@ -89,6 +106,7 @@ def path_dialog(title, path):
 
 try:
     main = wait(lambda: window("Observer Control Center"), "main window")
+    print("Windows", platform.version(), "DPI", ctypes.windll.user32.GetDpiForWindow(main.handle), flush=True)
     button("Module_connections").iface_invoke.Invoke()
     button("AnalyzeAccessCsv").iface_invoke.Invoke()
     export = button("ExportAccessReport")
@@ -114,7 +132,10 @@ try:
         time.sleep(.025)
     assert seen == {"CSV","XLSX"} and not island.is_visible(), seen
     assert status().startswith("COMPLETE"), status()
+    assert "CSV files saved: 3" in status() and "Office_Access_Analysis.xlsx" in status(), status()
     result, = reports.glob("Access_*")
+    button("OpenAccessExportFolder").iface_invoke.Invoke()
+    wait(lambda: explorer_for(result), "last export folder opened").Quit()
     with (result/"Office_IP_Port.csv").open(encoding="utf-8-sig") as stream:
         assert sum(1 for _ in csv.reader(stream, delimiter=";")) == count+1
     with ZipFile(result/"Office_Access_Analysis.xlsx") as book:
@@ -126,7 +147,8 @@ try:
     (other/"Office_Access_Analysis.xlsx").mkdir()
     wait(lambda: status().startswith("PARTIAL"), "XLSX failure reported", 120)
     wait(lambda: not window("Mini Island"), "export island dismissed", 5)
-    assert (other/"Office_IP_Port.csv").is_file()
+    assert "CSV files saved: 3" in status() and "Office_Access_Analysis.xlsx" in status(), status()
+    assert len(list(other.glob("*.csv"))) == 3
     print("PASS XLSX error retains CSV and clears badge", flush=True)
 
     # Fail directory creation in this disposable profile and retry from the same button.
@@ -153,12 +175,20 @@ try:
     wait(import_item, "Import CSV menu").iface_invoke.Invoke()
     path_dialog("Import Keenetic",small)
     button("DashboardExport").iface_invoke.Invoke()
-    destination = fixture/"copied.csv"
+    destination = fixture/"copied отчёт.csv"
     path_dialog("Save As",destination)
     wait(destination.is_file, "dashboard CSV copy")
     assert destination.read_bytes() == small.read_bytes()
     wait(lambda: not window("Mini Island"), "export island dismissed", 5)
-    print("PASS dashboard CSV export", flush=True)
+    reveal = button("RevealExportedCsv")
+    assert element(main.handle, "CsvReceiptText").window_text() == "Last saved CSV: " + destination.name
+    reveal.iface_invoke.Invoke()
+    wait(lambda: explorer_for(destination, True), "exported CSV selected in Explorer").Quit()
+    destination.rename(fixture/"moved.csv")
+    reveal.iface_invoke.Invoke()
+    wait(lambda: "moved or deleted" in element(main.handle, "CsvReceiptText").window_text(), "missing file feedback")
+    assert not reveal.is_enabled()
+    print("PASS dashboard CSV receipt, Explorer selection and moved file", flush=True)
 finally:
     if proc.poll() is None:
         for w in win.windows(process=proc.pid):

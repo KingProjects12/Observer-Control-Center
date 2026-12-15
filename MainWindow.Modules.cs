@@ -34,6 +34,7 @@ public partial class MainWindow
     }
     private void InitializeModules()
     {
+        RevealExportedCsv.Content = T("Show in folder", "Показать в папке");
         BtnSettings.ToolTip=T("Application settings","Настройки приложения");
         DashboardTagline.Text=T("Unified network data collection and analytics.","Единый центр сбора и анализа сетевых данных.");
         DashboardExport.Content=T("↓ Export CSV","↓ Экспорт CSV");
@@ -190,6 +191,7 @@ public partial class MainWindow
     }
     private CancellationTokenSource? _copyCts;
     private string? _copyLabel;
+    private string? _lastExportedCsv;
 
     private async Task ExportDashboardAsync()
     {
@@ -211,11 +213,39 @@ public partial class MainWindow
             SyncExportIsland();
         });
         string? failure = null;
-        try { await Task.Run(() => CopyReport(file, destination, progress, cts.Token)); }
+        try
+        {
+            await Task.Run(() => CopyReport(file, destination, progress, cts.Token));
+            _lastExportedCsv = destination;
+            CsvReceiptText.Text = T("Last saved CSV: ", "Последний сохранённый CSV: ") + Path.GetFileName(destination);
+            CsvReceiptText.ToolTip = destination;
+            RevealExportedCsv.IsEnabled = true;
+            CsvReceipt.Visibility = Visibility.Visible;
+        }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failure = ex.Message; }
         finally { _copyCts = null; _copyLabel = null; SyncExportIsland(); }
         if (failure != null) MessageBox.Show(this, failure);
+    }
+
+    private void RevealExportedCsv_Click(object sender, RoutedEventArgs e)
+    {
+        if (!File.Exists(_lastExportedCsv))
+        {
+            CsvReceiptText.Text = T("File moved or deleted: ", "Файл перемещён или удалён: ") + Path.GetFileName(_lastExportedCsv);
+            RevealExportedCsv.IsEnabled = false;
+            return;
+        }
+
+        try
+        {
+            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(explorer, "/select,\"" + _lastExportedCsv + "\"")
+            {
+                UseShellExecute = false
+            });
+        }
+        catch (System.ComponentModel.Win32Exception ex) { MessageBox.Show(this, ex.Message); }
     }
 
     private static void CopyReport(string source, string destination, IProgress<int> progress, CancellationToken token)

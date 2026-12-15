@@ -39,6 +39,9 @@ $expectedHash = ExpectedHash $Expected
 python tools/test_widget_desktop.py $exe --seed
 if ($LASTEXITCODE) { throw 'Could not seed the isolated widget profile' }
 $layout = Join-Path $env:LOCALAPPDATA 'ObserverControlCenter/widgets.json'
+$filterFile = Join-Path $env:LOCALAPPDATA 'ObserverControlCenter/nat-network-filters.txt'
+Set-Content -Path $filterFile -Value '192.0.2.0/24' -Encoding ascii
+$oldFilterHash = (Get-FileHash $filterFile).Hash
 $oldLayoutHash = (Get-FileHash $layout).Hash
 $oldHash = (Get-FileHash $exe).Hash
 $confirmed = $false
@@ -78,7 +81,8 @@ if ((Get-FileHash $exe).Hash -ne $expectedHash) { throw 'Installed file hash mis
 if ((Get-Item $exe).VersionInfo.ProductVersion.Split('+')[0] -ne $Expected.TrimStart('v')) { throw 'Installed version mismatch' }
 Write-Host "Confirmed replacement and relaunch of $Expected SHA-256 $expectedHash"
 if ((Get-FileHash $layout).Hash -ne $oldLayoutHash) { throw 'Existing widget layout changed during update' }
-Write-Host 'Existing widget settings survived the update'
+if ((Get-FileHash $filterFile).Hash -ne $oldFilterHash) { throw 'Saved NAT filter changed during update' }
+Write-Host 'Existing widget layout and saved NAT filter survived the update'
 python tools/test_widget_desktop.py $exe --resumed-pid $new.Id
 if ($LASTEXITCODE) { throw 'Desktop drag failed in relaunched Portable' }
 $new.CloseMainWindow() | Out-Null
