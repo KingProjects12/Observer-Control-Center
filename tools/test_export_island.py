@@ -1,4 +1,6 @@
 """Exercise the shipping Portable and the actual export buttons on a disposable Windows desktop."""
+import ctypes
+import platform
 import csv
 import os
 from pathlib import Path
@@ -8,8 +10,11 @@ import sys
 import time
 from zipfile import ZipFile
 
-import win32clipboard
 import win32gui
+import win32con
+import win32clipboard
+from pywintypes import com_error
+from win32com.client import Dispatch
 from PIL import ImageGrab
 from pywinauto import Desktop, keyboard
 from pywinauto.controls.uiawrapper import UIAWrapper
@@ -27,6 +32,7 @@ def wait(read, description, seconds=60):
     raise AssertionError(description)
 
 
+sys.stdout.reconfigure(encoding="utf-8")
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
 reports = Path(os.environ["LOCALAPPDATA"]) / "KeeneticObserver" / "Results"
 fixture = reports / "export-island-fixture"
@@ -40,6 +46,32 @@ with (fixture / "01_All_Connections.csv").open("w") as stream:
     for port in range(1, count+1):
         stream.write(f"2026-01-01;1;Office;192.0.2.5;203.0.113.1;{port};TCP\n")
 
+def select_desktop_scale():
+    """Try the regular Windows 11 Display Settings control on this disposable desktop."""
+    os.startfile("ms-settings:display")
+    desktop = Desktop(backend="uia")
+    settings = desktop.window(title="Settings")
+    try:
+        settings.wait("visible", timeout=15)
+        def scale_combo():
+            for combo in settings.descendants(control_type="ComboBox"):
+                if "scale" in (combo.window_text() + combo.element_info.automation_id).lower():
+                    return combo
+        combo = wait(scale_combo, "Display Settings scale control", 8)
+        combo.expand()
+        option = wait(lambda: next((item for item in settings.descendants(control_type="ListItem")
+                                    if item.window_text().startswith("125%")), None), "125% scale choice", 5)
+        option.select()
+        time.sleep(2)
+    except Exception as error:
+        print("Display Settings:", str(error), flush=True)
+    finally:
+        if settings.exists(timeout=1):
+            settings.close()
+
+
+if "--try-scale-125" in sys.argv:
+    select_desktop_scale()
 proc = subprocess.Popen([str(Path(sys.argv[1]).resolve())])
 win = Desktop(backend="win32")
 uia = IUIA().iuia
@@ -68,27 +100,86 @@ def status():
     return element(main.handle, "AccessStatus").window_text()
 
 
+explorer_states = set()
+
+
+def explorer_for(path, select_file=False):
+    for shell_window in Dispatch("Shell.Application").Windows():
+        try:
+            document = shell_window.Document
+            directory = path.parent if select_file else path
+            if Path(document.Folder.Self.Path) != directory:
+                continue
+            if not select_file:
+                return shell_window
+            try:
+                selected = document.SelectedItems
+                if not hasattr(selected, "Count"):
+                    selected = selected()
+                paths = [Path(selected.Item(i).Path) for i in range(selected.Count)]
+                if path in paths:
+                    return shell_window
+                state = tuple(map(str, paths))
+            except (com_error, AttributeError, TypeError) as exc:
+                state = str(exc)
+            if state not in explorer_states:
+                print("Explorer selection in", directory.name, state, flush=True)
+                explorer_states.add(state)
+            # Explorer also exposes the selected row to UI Automation.
+            for row in Desktop(backend="uia").window(handle=shell_window.HWND).descendants(control_type="ListItem"):
+                if row.window_text() in (path.name, path.stem) and row.is_selected():
+                    return shell_window
+        except (com_error, AttributeError, TypeError):
+            continue
+
+
 def path_dialog(title, path):
     dialog = wait(lambda: window(title), title)
-    dialog.set_focus()
-    keyboard.send_keys("%n^a")  # File name in the English Windows common dialog.
+    def native_button():
+        label = "Save" if title == "Save As" else "Open"
+        return next((w for w in dialog.descendants(class_name="Button") if w.control_id() == 1
+                     and w.window_text().replace("&", "") == label), None)
+
     win32clipboard.OpenClipboard()
     try:
         win32clipboard.EmptyClipboard()
-        win32clipboard.SetClipboardText(str(path))
+        win32clipboard.SetClipboardText(str(path), win32con.CF_UNICODETEXT)
     finally:
         win32clipboard.CloseClipboard()
-    keyboard.send_keys("^v")
-    def filename_entered():
-        return any(w.window_text() == str(path) for w in dialog.descendants(class_name="Edit"))
-    wait(filename_entered, "file dialog contains the full destination path")
-    keyboard.send_keys("{ENTER}")
-    wait(lambda: not win32gui.IsWindowVisible(dialog.handle), "file dialog closed: "+title)
+
+    if win32gui.GetForegroundWindow() == dialog.handle:
+        keyboard.send_keys("%n^a^v")
+        wait(lambda: any(edit.window_text() == str(path) for edit in dialog.descendants(class_name="Edit")), "file name pasted")
+        keyboard.send_keys("{ENTER}")
+    else:
+        field = wait(lambda: next((w for w in dialog.descendants(class_name="Edit")
+                                   if w.control_id() in (1148, 1001)), None), "File name")
+        field.send_message(win32con.EM_SETSEL, 0, -1)
+        field.send_message(win32con.WM_PASTE)
+        wait(lambda: field.window_text() == str(path), "file name pasted")
+        accept = wait(native_button, "Open or Save button")
+        print("Native file action", accept.window_text(), field.window_text(), flush=True)
+        for attempt in range(3):
+            if not win32gui.IsWindowVisible(dialog.handle):
+                break
+            if attempt and field.window_text() not in (str(path), path.name, path.stem):
+                break
+            accept.click()
+            time.sleep(.6)
+    try:
+        wait(lambda: not win32gui.IsWindowVisible(dialog.handle), "file dialog closed: "+title, 10)
+    except AssertionError:
+        print("Dialog windows:", [(w.window_text(), w.class_name()) for w in win.windows(process=proc.pid)], flush=True)
+        print("Dialog controls:", [(w.class_name(), w.control_id(), w.window_text()) for w in dialog.descendants()
+                                    if w.class_name() in ("Button", "Static", "Edit", "ComboBox")], flush=True)
+        ImageGrab.grab().save(evidence/("dialog-" + title + ".png"))
+        raise
     print("PASS native file dialog", title, path.name, flush=True)
 
 
 try:
     main = wait(lambda: window("Observer Control Center"), "main window")
+    print("Windows", platform.version(), "DPI", ctypes.windll.user32.GetDpiForWindow(main.handle), flush=True)
     button("Module_connections").iface_invoke.Invoke()
     button("AnalyzeAccessCsv").iface_invoke.Invoke()
     export = button("ExportAccessReport")
@@ -114,7 +205,10 @@ try:
         time.sleep(.025)
     assert seen == {"CSV","XLSX"} and not island.is_visible(), seen
     assert status().startswith("COMPLETE"), status()
+    assert "CSV files saved: 3" in status() and "Office_Access_Analysis.xlsx" in status(), status()
     result, = reports.glob("Access_*")
+    button("OpenAccessExportFolder").iface_invoke.Invoke()
+    wait(lambda: explorer_for(result), "last export folder opened").Quit()
     with (result/"Office_IP_Port.csv").open(encoding="utf-8-sig") as stream:
         assert sum(1 for _ in csv.reader(stream, delimiter=";")) == count+1
     with ZipFile(result/"Office_Access_Analysis.xlsx") as book:
@@ -126,7 +220,8 @@ try:
     (other/"Office_Access_Analysis.xlsx").mkdir()
     wait(lambda: status().startswith("PARTIAL"), "XLSX failure reported", 120)
     wait(lambda: not window("Mini Island"), "export island dismissed", 5)
-    assert (other/"Office_IP_Port.csv").is_file()
+    assert "CSV files saved: 3" in status() and "Office_Access_Analysis.xlsx" in status(), status()
+    assert len(list(other.glob("*.csv"))) == 3
     print("PASS XLSX error retains CSV and clears badge", flush=True)
 
     # Fail directory creation in this disposable profile and retry from the same button.
@@ -153,12 +248,20 @@ try:
     wait(import_item, "Import CSV menu").iface_invoke.Invoke()
     path_dialog("Import Keenetic",small)
     button("DashboardExport").iface_invoke.Invoke()
-    destination = fixture/"copied.csv"
+    destination = fixture/"copied отчёт.csv"
     path_dialog("Save As",destination)
     wait(destination.is_file, "dashboard CSV copy")
     assert destination.read_bytes() == small.read_bytes()
     wait(lambda: not window("Mini Island"), "export island dismissed", 5)
-    print("PASS dashboard CSV export", flush=True)
+    reveal = button("RevealExportedCsv")
+    assert element(main.handle, "CsvReceiptText").window_text() == "Last saved CSV: " + destination.name
+    reveal.iface_invoke.Invoke()
+    wait(lambda: explorer_for(destination, True), "exported CSV selected in Explorer").Quit()
+    destination.rename(fixture/"moved.csv")
+    reveal.iface_invoke.Invoke()
+    wait(lambda: "moved or deleted" in element(main.handle, "CsvReceiptText").window_text(), "missing file feedback")
+    assert not reveal.is_enabled()
+    print("PASS dashboard CSV receipt, Explorer selection and moved file", flush=True)
 finally:
     if proc.poll() is None:
         for w in win.windows(process=proc.pid):

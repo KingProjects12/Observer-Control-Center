@@ -105,6 +105,6 @@ public partial class MainWindow
         }
         var editor=new WidgetEditorWindow(new WidgetLayout(),ReadWidget);
         editor.Measure(new Size(1100,700));editor.Arrange(new Rect(0,0,1100,700));editor.Close();
-        return ReadWidget(WidgetKind.Updates).Value=="2.7.2";
+        return ReadWidget(WidgetKind.Updates).Value=="2.7.3";
     }
 }

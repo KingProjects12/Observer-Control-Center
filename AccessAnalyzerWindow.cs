@@ -103,7 +103,8 @@ internal sealed class AccessAnalyzerPanel : UserControl
         System.Windows.Automation.AutomationProperties.SetAutomationId(_pick, "SelectAccessCsv");
         System.Windows.Automation.AutomationProperties.SetAutomationId(_analyze, "AnalyzeAccessCsv");
         System.Windows.Automation.AutomationProperties.SetAutomationId(_stop, "StopAccessOperation");
-        _open=Add(T("Open reports","Открыть отчёты"),(_,_)=>{if(_output!=null&&Directory.Exists(_output))Process.Start(new ProcessStartInfo(_output){UseShellExecute=true});});
+        _open=Add(T("Last export folder","Папка последней выгрузки"),(_,_)=>OpenExportFolder());
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_open, "OpenAccessExportFolder");
         _files=new TextBox{IsReadOnly=true,AcceptsReturn=true,MinHeight=36,MaxHeight=72,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,5)};
         _filesExpander=new Expander{Header=T("Input reports","Исходные отчёты"),IsExpanded=true,Content=_files,Margin=new Thickness(0,3,0,5)};top.Children.Add(_filesExpander);
         _summary=new TextBlock{Foreground = (Brush)FindResource("DialogAccent"),TextWrapping=TextWrapping.Wrap,FontSize=14,Margin=new Thickness(0,3,0,5)};top.Children.Add(_summary);
@@ -266,10 +267,14 @@ internal sealed class AccessAnalyzerPanel : UserControl
             });
         try
         {
-            var excel = await Task.Run(() => Engine.SaveAccessReport(folder, a, cts.Token,
+            var result = await Task.Run(() => Engine.SaveAccessReport(folder, a, cts.Token,
                 (format, done, total) => progress.Report((format, done, total))));
-            _output=folder;
-            Status(excel.Length>0?T("COMPLETE: CSV + XLSX saved.","COMPLETE: CSV и XLSX сохранены."):T("PARTIAL: CSV saved, XLSX unavailable.","PARTIAL: CSV сохранён, XLSX недоступен."));
+            _output = folder;
+            _open.ToolTip = folder;
+            string csv = T("CSV files saved: ", "Сохранено CSV: ") + result.CsvFiles;
+            Status(result.WorkbookPath != null
+                ? $"COMPLETE: {csv}. {Path.GetFileName(result.WorkbookPath)}"
+                : $"PARTIAL: {csv}. {T("Could not save XLSX", "Ошибка сохранения XLSX")}: {result.WorkbookError}");
         }
         catch (OperationCanceledException) { Status("CANCELLED"); }
         catch(Exception ex){Status("ERROR: "+ex.Message);}
@@ -280,6 +285,18 @@ internal sealed class AccessAnalyzerPanel : UserControl
             SetBusy(false);
         }
     }
+    private void OpenExportFolder()
+    {
+        if (!Directory.Exists(_output))
+        {
+            Status(T("Export folder no longer exists.", "Папка выгрузки больше не существует."));
+            _open.IsEnabled = false;
+            return;
+        }
+        try { Process.Start(new ProcessStartInfo(_output!) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception ex) { Status("ERROR: " + ex.Message); }
+    }
+
     private void RefreshGrid()
     {
         if(_grid==null)return;

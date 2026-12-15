@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -34,6 +35,7 @@ public partial class MainWindow
     }
     private void InitializeModules()
     {
+        RevealExportedCsv.Content = T("Show in folder", "Показать в папке");
         BtnSettings.ToolTip=T("Application settings","Настройки приложения");
         DashboardTagline.Text=T("Unified network data collection and analytics.","Единый центр сбора и анализа сетевых данных.");
         DashboardExport.Content=T("↓ Export CSV","↓ Экспорт CSV");
@@ -190,6 +192,7 @@ public partial class MainWindow
     }
     private CancellationTokenSource? _copyCts;
     private string? _copyLabel;
+    private string? _lastExportedCsv;
 
     private async Task ExportDashboardAsync()
     {
@@ -211,12 +214,47 @@ public partial class MainWindow
             SyncExportIsland();
         });
         string? failure = null;
-        try { await Task.Run(() => CopyReport(file, destination, progress, cts.Token)); }
+        try
+        {
+            await Task.Run(() => CopyReport(file, destination, progress, cts.Token));
+            _lastExportedCsv = destination;
+            CsvReceiptText.Text = T("Last saved CSV: ", "Последний сохранённый CSV: ") + Path.GetFileName(destination);
+            CsvReceiptText.ToolTip = destination;
+            RevealExportedCsv.IsEnabled = true;
+            CsvReceipt.Visibility = Visibility.Visible;
+        }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failure = ex.Message; }
         finally { _copyCts = null; _copyLabel = null; SyncExportIsland(); }
         if (failure != null) MessageBox.Show(this, failure);
     }
+
+    private void RevealExportedCsv_Click(object sender, RoutedEventArgs e)
+    {
+        if (!File.Exists(_lastExportedCsv))
+        {
+            CsvReceiptText.Text = T("File moved or deleted: ", "Файл перемещён или удалён: ") + Path.GetFileName(_lastExportedCsv);
+            RevealExportedCsv.IsEnabled = false;
+            return;
+        }
+
+        try
+        {
+            Marshal.ThrowExceptionForHR(SHParseDisplayName(_lastExportedCsv!, IntPtr.Zero, out var item, 0, out _));
+            try { Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(item, 0, IntPtr.Zero, 0)); }
+            finally { Marshal.FreeCoTaskMem(item); }
+        }
+        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            MessageBox.Show(this, ex.Message);
+        }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SHParseDisplayName(string name, IntPtr bindContext, out IntPtr item, uint attributes, out uint actualAttributes);
+
+    [DllImport("shell32.dll", ExactSpelling = true)]
+    private static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr children, uint flags);
 
     private static void CopyReport(string source, string destination, IProgress<int> progress, CancellationToken token)
     {

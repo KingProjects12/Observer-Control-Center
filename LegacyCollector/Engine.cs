@@ -864,7 +864,7 @@ namespace KeeneticObserver
         }
         private static string Hex(byte[] value) { return BitConverter.ToString(value).Replace("-", "").ToLowerInvariant(); }
 
-        internal static string SaveAccessReport(string folder, AccessAnalysis a, CancellationToken token = default,
+        internal static (int CsvFiles, string? WorkbookPath, string? WorkbookError) SaveAccessReport(string folder, AccessAnalysis a, CancellationToken token = default,
             Action<string, int, int>? progress = null)
         {
             bool comparison = a.Changes.Count > 0 || a.SourceChanges.Count > 0;
@@ -874,7 +874,8 @@ namespace KeeneticObserver
             {
                 token.ThrowIfCancellationRequested();
                 SaveCsv(Path.Combine(folder, name), columns, rows, token);
-                progress?.Invoke("CSV", ++saved, csvCount);
+                saved++;
+                progress?.Invoke("CSV", saved, csvCount);
             }
             progress?.Invoke("CSV", 0, csvCount);
             Directory.CreateDirectory(folder);
@@ -912,10 +913,15 @@ namespace KeeneticObserver
             try
             {
                 SaveXlsx(excel, sheets, token, n => progress?.Invoke("XLSX", n, sheets.Count));
-                return excel;
+                return (saved, excel, null);
             }
             catch (OperationCanceledException) { File.Delete(excel); throw; }
-            catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException){try{File.Delete(excel);}catch{}return "";}
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                try { File.Delete(excel); }
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                return (saved, null, ex.Message);
+            }
         }
 
         internal static string SaveBatchOfficeReport(string folder,List<Entry> rows,List<Entry> allRows,IEnumerable<BatchRouterStatus> statuses)

@@ -90,7 +90,11 @@ try
     if (allFlows.Target.Count != 2 || allFlows.OfficeRelated.Count != 0 ||
         allFlows.All.Any(e=> e.TargetMatch != "UNFILTERED" || e.OfficeDirection != "NONE"))
         throw new Exception("Unfiltered observations incorrectly labeled as office matches");
-    if(!File.Exists(Engine.SaveAccessReport(Path.Combine(root,"analysis"),analysis)))throw new Exception("Access export failed");
+    string exportFolder = Path.Combine(root, "analysis");
+    var export = Engine.SaveAccessReport(exportFolder, analysis);
+    if (export.CsvFiles != 5 || Directory.GetFiles(exportFolder, "*.csv").Length != export.CsvFiles ||
+        !File.Exists(export.WorkbookPath) || export.WorkbookError != null)
+        throw new Exception("Access export result does not match files on disk");
 }
 finally { if(Directory.Exists(root)) Directory.Delete(root,true); }
 Console.WriteLine("PASS: legacy NAT, auth, VPN, partial reports, central flow, TOP traffic, XLSX, DEMO and multi-router office batch");
