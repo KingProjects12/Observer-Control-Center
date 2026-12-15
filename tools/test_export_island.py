@@ -10,13 +10,11 @@ import sys
 import time
 from zipfile import ZipFile
 
-import win32con
-import win32clipboard
 import win32gui
 from pywintypes import com_error
 from win32com.client import Dispatch
 from PIL import ImageGrab
-from pywinauto import Desktop, keyboard, mouse
+from pywinauto import Desktop
 from pywinauto.controls.uiawrapper import UIAWrapper
 from pywinauto.uia_defines import IUIA
 from pywinauto.uia_element_info import UIAElementInfo
@@ -135,22 +133,20 @@ def explorer_for(path, select_file=False):
 
 def path_dialog(title, path):
     dialog = wait(lambda: window(title), title)
-    if win32gui.GetForegroundWindow() != dialog.handle:
-        bounds = dialog.rectangle()
-        mouse.click(coords=(bounds.left + bounds.width() // 2, bounds.top + 15))
-    wait(lambda: win32gui.GetForegroundWindow() == dialog.handle, "file dialog active")
-    keyboard.send_keys("%n^a")  # File name in the English Windows common dialog.
-    win32clipboard.OpenClipboard()
-    try:
-        win32clipboard.EmptyClipboard()
-        win32clipboard.SetClipboardText(str(path), win32con.CF_UNICODETEXT)
-    finally:
-        win32clipboard.CloseClipboard()
-    keyboard.send_keys("^v")
-    def filename_entered():
-        return any(w.window_text() == str(path) for w in dialog.descendants(class_name="Edit"))
-    wait(filename_entered, "file dialog contains the full destination path")
-    keyboard.send_keys("{ENTER}")
+    def filename_field():
+        for edit in dialog.descendants(class_name="Edit"):
+            parent = edit.parent()
+            while parent and parent.handle != dialog.handle:
+                if parent.control_id() == 1148 or parent.friendly_class_name() == "ComboBox":
+                    return edit
+                parent = parent.parent()
+        return None
+
+    field = wait(filename_field, "File name edit in common dialog")
+    field.set_edit_text(str(path))
+    wait(lambda: field.window_text() == str(path), "file dialog contains the full destination path")
+    accept = wait(lambda: element(dialog.handle, "1"), "Open or Save button")
+    accept.iface_invoke.Invoke()
     wait(lambda: not win32gui.IsWindowVisible(dialog.handle), "file dialog closed: "+title)
     print("PASS native file dialog", title, path.name, flush=True)
 
