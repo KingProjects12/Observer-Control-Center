@@ -137,6 +137,8 @@ def path_dialog(title, path):
     dialog = wait(lambda: window(title), title)
     def filename_field():
         for edit in dialog.descendants(class_name="Edit"):
+            if edit.control_id() == 1148 or (title == "Save As" and edit.window_text().lower().endswith(".csv")):
+                return edit
             parent = edit.parent()
             while parent and parent.handle != dialog.handle:
                 if parent.control_id() == 1148:
@@ -144,7 +146,6 @@ def path_dialog(title, path):
                 parent = parent.parent()
         return None
 
-    field = wait(filename_field, "File name edit in common dialog", 10)
     win32clipboard.OpenClipboard()
     try:
         win32clipboard.EmptyClipboard()
@@ -154,11 +155,12 @@ def path_dialog(title, path):
 
     if win32gui.GetForegroundWindow() == dialog.handle:
         keyboard.send_keys("%n^a^v")
-        wait(lambda: field.window_text() == str(path), "file name pasted")
+        wait(lambda: any(edit.window_text() == str(path) for edit in dialog.descendants(class_name="Edit")), "file name pasted")
         keyboard.send_keys("{ENTER}")
     else:
+        field = wait(filename_field, "File name edit in common dialog", 10)
         print("Native dialog in background", title, "field", field.control_id(), flush=True)
-        field.select_text(0, -1)
+        field.send_message(win32con.EM_SETSEL, 0, -1)
         field.send_message(win32con.WM_PASTE)
         wait(lambda: field.window_text() == str(path), "file name pasted")
         accept = wait(lambda: element(dialog.handle, "1"), "Open or Save button")
