@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
     for key in list(env):
         if key.startswith(("QT_", "QML", "QTDIR")):
             del env[key]
-    env["PATH"] = os.pathsep.join([str(Path(env["SystemRoot"])/"System32"), env["SystemRoot"]])
+    env["PATH"] = os.pathsep.join([str(Path(os.environ["SystemRoot"])/"System32"), os.environ["SystemRoot"]])
     proc = subprocess.Popen([str(exe), "--snapshot-dir", str(output)], cwd=folder, env=env)
     ui = Desktop(backend="win32")
     title = "Observer Glass — "
