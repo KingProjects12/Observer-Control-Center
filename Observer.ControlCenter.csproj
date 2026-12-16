@@ -14,7 +14,7 @@
     <!-- Single-EXE settings are passed by Publish-SingleExe.ps1; don't force them for Debug. -->
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="Tests/**/*.cs;LegacyCollectorTests/**/*.cs" />
+    <Compile Remove="Tests/**/*.cs;LegacyCollectorTests/**/*.cs;ui28/**/*.cs" />
     <EmbeddedResource Include="LegacyCollector/Assets/TrafficNetworkAnalyticsTemplate.xlsx" LogicalName="TrafficNetworkAnalyticsTemplate.xlsx" />
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>ObserverUpdateRepo</_Parameter1>
