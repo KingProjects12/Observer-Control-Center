@@ -1,5 +1,7 @@
 #pragma once
 #include <QObject>
+#include <QUrl>
+#include <QDir>
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QProcess>
@@ -21,6 +23,7 @@ public:
     QString error() const {return issue;}
     Q_INVOKABLE void command(const QString &name,const QVariantMap &data={});
     Q_INVOKABLE void reconnect();
+    Q_INVOKABLE QString filePath(const QUrl &url) const { return QDir::toNativeSeparators(url.toLocalFile()); }
 signals:
     void changed();
 private:

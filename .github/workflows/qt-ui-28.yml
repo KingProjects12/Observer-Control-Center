@@ -1,0 +1,79 @@
+name: Observer 2.8 Qt desktop and core
+on:
+  push:
+    branches: [feature/2.8-qt-ui]
+    paths: ['ui28/**', '.github/workflows/qt-ui-28.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+          cache: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build and deploy the Qt Quick view
+        shell: pwsh
+        run: |
+          cmake -S ui28/view -B build-glass -G Ninja -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build-glass
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory stage-glass | Out-Null
+          Copy-Item build-glass/LiquidGlassView.exe stage-glass/
+          windeployqt --release --no-translations --no-compiler-runtime --qmldir ui28/view stage-glass/LiquidGlassView.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory stage-glass/licenses | Out-Null
+          foreach ($name in 'LGPL-3.0-only','GPL-3.0-only') {
+            Invoke-WebRequest "https://raw.githubusercontent.com/qt/qtbase/v6.8.3/LICENSES/$name.txt" -OutFile "stage-glass/licenses/$name.txt"
+          }
+          dotnet publish ui28/adapter/CoreHost.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o stage-glass/core
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python ui28/tests/test_contract.py stage-glass/core/Observer.CoreHost.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python ui28/package.py stage-glass package-glass
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Observer28-Windows-x64
+          path: |
+            package-glass/Observer28.exe
+            package-glass/Observer28.exe.sha256
+          if-no-files-found: error
+          retention-days: 30
+  desktop:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Observer28-Windows-x64
+          path: portable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: 'x64'
+      - run: python -m pip install pywinauto pillow
+      - run: python ui28/tests/test_desktop.py portable/Observer28.exe ${{ matrix.os == 'windows-11-arm' && '--125' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Glass-screens-${{ matrix.os }}
+          path: glass-evidence/*.png
+          if-no-files-found: warn
+          retention-days: 30

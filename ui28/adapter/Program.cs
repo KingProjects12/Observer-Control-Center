@@ -13,6 +13,10 @@ internal static class Program
         parent.EnableRaisingEvents=true;
         parent.Exited+=(_,_)=>stop.Cancel();
         if(parent.HasExited)return 0;
+        _ = Task.Run(async () => {
+            try { await Console.In.ReadToEndAsync(stop.Token); if(!stop.IsCancellationRequested)stop.Cancel(); }
+            catch(OperationCanceledException) { }
+        });
         var workspace=new Workspace();
         var seen=new Dictionary<string,object>();
         try

@@ -1,0 +1,153 @@
+"""Run just the distributed x64 file on a disposable machine without a Qt SDK."""
+import ctypes as c
+from ctypes import wintypes as wt
+import hashlib
+import os
+from pathlib import Path
+import platform
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+from PIL import Image, ImageStat
+from pywinauto import Desktop
+from pywinauto.uia_defines import IUIA
+
+sys.stdout.reconfigure(encoding="utf-8")
+assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+def wait(read, description, seconds=45):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = read()
+        if value:
+            return value
+        time.sleep(.15)
+    raise AssertionError(description)
+
+def choose_scale():
+    os.startfile("ms-settings:display")
+    window = Desktop(backend="uia").window(title="Settings")
+    window.wait("visible", timeout=20)
+    try:
+        combo = wait(lambda: next((e for e in window.descendants(control_type="ComboBox")
+                     if "scale" in (e.window_text()+e.element_info.automation_id).lower()), None), "Scale")
+        combo.expand()
+        item = wait(lambda: next((e for e in window.descendants(control_type="ListItem")
+                    if e.window_text().startswith("125%")), None), "125%")
+        item.select()
+        time.sleep(2)
+    finally:
+        window.close()
+
+if "--125" in sys.argv:
+    choose_scale()
+source = Path(sys.argv[1]).resolve()
+expected = source.with_suffix(".exe.sha256").read_text().split()[0]
+assert hashlib.sha256(source.read_bytes()).hexdigest() == expected
+with source.open("rb") as stream:
+    stream.seek(0x3c)
+    stream.seek(struct.unpack("<I", stream.read(4))[0])
+    assert stream.read(6) == b"PE\x00\x00\x64\x86", "launcher is not x64"
+output = Path("glass-evidence").resolve()
+output.mkdir(exist_ok=True)
+user = c.windll.user32
+k = c.windll.kernel32
+with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
+    folder = Path(temp)
+    exe = folder / source.name
+    shutil.copyfile(source, exe)
+    assert list(folder.iterdir()) == [exe]
+    env = os.environ.copy()
+    for key in list(env):
+        if key.startswith(("QT_", "QML", "QTDIR")):
+            del env[key]
+    env["PATH"] = os.pathsep.join([str(Path(os.environ["SystemRoot"])/"System32"), os.environ["SystemRoot"]])
+    # Create real 2.7.3-format input files only in this disposable runner profile.
+    fixture = Path(os.environ["LOCALAPPDATA"])/"KeeneticObserver"/"Results"/"ui28-accept"
+    fixture.mkdir(parents=True,exist_ok=False)
+    (fixture/"00_Router_Status.csv").write_text("Router;Status;OfficeRows;AllRows;ReportFolder\nAcceptance;COMPLETE;1;1;\n")
+    (fixture/"01_All_Connections.csv").write_text("Timestamp;Sample;Router;SourceIP;DestinationIP;DestinationPort;Protocol\n2026-01-01;1;Acceptance;192.0.2.5;203.0.113.18;443;TCP\n")
+    proc = subprocess.Popen([str(exe), "--snapshot-dir", str(output)], cwd=folder, env=env)
+    ui = Desktop(backend="win32")
+    title = "Observer 2.8 — "
+    def find(page, expanded=False):
+        if proc.poll() is not None:
+            raise AssertionError(f"Launcher exited early: {proc.returncode}")
+        name=title+page+(" · Состояние" if expanded else "")
+        return next((w for w in ui.windows() if w.is_visible() and w.window_text()==name),None)
+    main=wait(lambda: find("Роутеры"),"Qt window",80)
+    uia=IUIA().iuia
+    def element(name):
+        from pywinauto.controls.uiawrapper import UIAWrapper
+        from pywinauto.uia_element_info import UIAElementInfo
+        root=uia.ElementFromHandle(main.handle)
+        obj=root.FindFirst(4,uia.CreatePropertyCondition(30005,name))
+        return UIAWrapper(UIAElementInfo(obj)) if obj else None
+    def press(name):
+        control=wait(lambda:element(name),name,12)
+        control.iface_invoke.Invoke()
+    def frame(page, mode):
+        path=output/f"screen-{page}-{mode}.png"
+        wait(lambda:path.exists() and path.stat().st_size>12000,"window capture "+path.name,15)
+        with Image.open(path) as pic:
+            assert pic.width>=620 and max(ImageStat.Stat(pic.convert("RGB")).stddev)>13
+            return pic.convert("RGB").copy()
+    try:
+        dpi=user.GetDpiForWindow(main.handle)
+        print(platform.platform(),"actual window DPI",dpi,flush=True)
+        assert dpi==(120 if "--125" in sys.argv else 96)
+        wait(lambda:element("Ядро 2.7.3"),"verified local provider")
+        closed=frame(0,"closed")
+        press("Состояние сети")
+        wait(lambda:find("Роутеры",True),"UIA island expanded")
+        detail=wait(lambda:element("Acceptance · COMPLETE"),"visible island detail")
+        assert not detail.element_info.element.CurrentIsOffscreen
+        opened=frame(0,"open")
+        from PIL import ImageChops
+        region=(closed.width//4,0,3*closed.width//4,min(130,closed.height))
+        assert ImageChops.difference(closed.crop(region),opened.crop(region)).getbbox()
+        # Use actual window input for the same button, then exercise the keyboard handler.
+        control=element("Состояние сети")
+        point=control.rectangle().mid_point()
+        pos=wt.POINT(point.x,point.y)
+        user.ScreenToClient(main.handle,c.byref(pos))
+        packed=(pos.y<<16)|(pos.x&65535)
+        user.SendMessageW(main.handle,0x201,1,packed)
+        user.SendMessageW(main.handle,0x202,0,packed)
+        wait(lambda:find("Роутеры"),"mouse closed island")
+        control.element_info.element.SetFocus()
+        user.PostMessageW(main.handle,0x100,0x20,0x390001)
+        user.PostMessageW(main.handle,0x101,0x20,0xc0390001)
+        wait(lambda:find("Роутеры",True),"keyboard opened island")
+        user.PostMessageW(main.handle,0x100,0x1b,0x10001)
+        user.PostMessageW(main.handle,0x101,0x1b,0xc0010001)
+        wait(lambda:find("Роутеры"),"Escape closed island")
+        press("Отчёты")
+        wait(lambda:find("Отчёты"),"dock navigation")
+        press("Экспорт CSV и XLSX")
+        wait(lambda:element("Выгрузка завершена"),"core export completed")
+        files=list(fixture.parent.glob("Access_*/Office_Access_Analysis.xlsx"))
+        assert files and any("203.0.113.18" in (f.parent/"Office_IP_Port.csv").read_text(encoding="utf-8-sig") for f in files)
+        button=element("Показать в папке")
+        assert button and button.is_enabled()
+        press("Показать в папке")
+        from win32com.client import Dispatch
+        from pywintypes import com_error
+        def selected():
+            for shell in Dispatch("Shell.Application").Windows():
+                try:
+                    entries=shell.Document.SelectedItems
+                    if not hasattr(entries,"Count"): entries=entries()
+                    if any(Path(entries.Item(i).Path) in files for i in range(entries.Count)):
+                        return shell
+                except (AttributeError,TypeError,com_error): pass
+        wait(selected,"Explorer selected the exported workbook",15).Quit()
+        frame(1,"closed")
+        print("PASS real router status, mouse/keyboard/UIA island, dock, core export, reveal, clean close",flush=True)
+    finally:
+        user.PostMessageW(main.handle,0x10,0,0)
+        proc.wait(timeout=30)
+    assert proc.returncode==0 and list(folder.iterdir())==[exe]
