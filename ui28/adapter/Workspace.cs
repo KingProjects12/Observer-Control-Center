@@ -25,7 +25,7 @@ internal sealed partial class Workspace
     private Receipt? receipt;
     private CancellationTokenSource? running;
     private Task pending = Task.CompletedTask;
-    private long sequence;
+    private long sequence, reportRevision;
     internal readonly Channel<bool> Changed = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode=BoundedChannelFullMode.DropOldest });
 
     private readonly WidgetWorkspace desktop;
@@ -43,7 +43,7 @@ internal sealed partial class Workspace
     }
     internal object Snapshot()
     {
-        lock (gate) return new { sequence, routers, source, filter, natFilter, readError, activity, receipt,
+        lock (gate) return new { sequence, reportRevision, routers, source, filter, natFilter, readError, activity, receipt,
             themes, settings = new { theme=themeId, snow, language, autoCheck=stableUpdates.AutoCheck },
             version=GitHubReleaseClient.AppVersionText, updateStatus, releaseNotes,
             trafficTotal, trafficBars, deviceCount=traffic.Count, activeDevices=traffic.Count(d=>d.TotalBytes>0),
@@ -61,6 +61,8 @@ internal sealed partial class Workspace
     }
     private void Refresh()
     {
+        tableData = null;
+        reportRevision++;
         try
         {
             string? file = ReportLocator.FindLatest("00_Router_Status.csv");
@@ -74,7 +76,7 @@ internal sealed partial class Workspace
                 SelectSource(path,false);
             }
             var refreshedFilter = ReadSetting(FilterPath(false));
-            if (filter != refreshedFilter) analysisResult = null;
+            if (filter != refreshedFilter) InvalidateAnalysis();
             filter = refreshedFilter; natFilter = ReadSetting(FilterPath(true)); readError = "";
             if (!File.Exists(trafficFile)) trafficSelected = false;
             LoadTraffic(trafficSelected ? trafficFile : ReportLocator.FindLatest("08_Top_Traffic.csv") ?? "");
@@ -91,6 +93,45 @@ internal sealed partial class Workspace
         return Path.GetFullPath(path);
     }
     private static string ReadArg(JsonObject data, string key) => data[key]?.GetValue<string>() ?? "";
+    private void InvalidateAnalysis()
+    {
+        analysisResult = null;
+        if (activity?.command=="export.analysis" && running==null) { activity=null; receipt=null; }
+    }
+
+    private object SaveFilter(JsonObject data)
+    {
+        string kind=ReadArg(data,"kind");
+        if (kind is not ("nat" or "analysis")) throw new ArgumentException(UiText.T("Unknown filter.","Неизвестный фильтр."));
+        string text=ReadArg(data,"text");
+        if (text.Length>16384) throw new ArgumentException(UiText.T("The list of networks is too long.","Слишком длинный список сетей."));
+        string normalized=NetworkFilters.Parse(text).Text;
+        bool nat=kind=="nat";
+        string previous=data["previous"]?.GetValue<string>() ?? (nat ? natFilter : filter);
+        string target=FilterPath(nat);
+        Directory.CreateDirectory(profile);
+        using var mutex = new Mutex(false, @"Local\ObserverControlCenter.Qt28.Filters");
+        try { if (!mutex.WaitOne(2000)) throw new IOException(UiText.T("Filters are busy. Try again.","Фильтры заняты. Повторите действие.")); }
+        catch (AbandonedMutexException) { }
+        try
+        {
+            string stage=target+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try
+            {
+                File.WriteAllText(stage,normalized);
+                if (ReadSetting(target)!=previous)
+                    throw new InvalidOperationException(UiText.T("Filters changed in another window. Refresh the data before saving.",
+                        "Фильтры изменены в другом окне. Обновите данные перед сохранением."));
+                File.Move(stage,target,true);
+            }
+            finally { if(File.Exists(stage)) File.Delete(stage); }
+            if (nat) natFilter=normalized;
+            else if (filter!=normalized) { filter=normalized; InvalidateAnalysis(); reportRevision++; }
+            Notify();
+            return new {kind, value=normalized};
+        }
+        finally { mutex.ReleaseMutex(); }
+    }
     internal object Execute(string command, JsonObject data)
     {
         lock(gate)
@@ -134,22 +175,7 @@ internal sealed partial class Workspace
                 if (!File.Exists(file)) throw new FileNotFoundException(UiText.T("CSV not found.","CSV не найден."));
                 SelectSource(file,true); Log(UiText.T("Selected ","Выбран ") + Path.GetFileName(file)); Notify(); return Snapshot();
             }
-            if (command == "filters.save")
-            {
-                var kind = ReadArg(data,"kind");
-                if (kind is not ("nat" or "analysis")) throw new ArgumentException(UiText.T("Unknown filter.","Неизвестный фильтр."));
-                string inputText = ReadArg(data,"text");
-                if (inputText.Length > 16384) throw new ArgumentException(UiText.T("The list of networks is too long.","Слишком длинный список сетей."));
-                var normalized = NetworkFilters.Parse(inputText).Text;
-                Directory.CreateDirectory(profile);
-                var target = FilterPath(kind=="nat");
-                var stage = target+"."+Guid.NewGuid().ToString("N")+".tmp";
-                try { File.WriteAllText(stage,normalized); File.Move(stage,target,true); }
-                finally { if(File.Exists(stage)) File.Delete(stage); }
-                if (kind=="nat") natFilter=normalized;
-                else { filter=normalized; analysisResult=null; }
-                Notify(); return Snapshot();
-            }
+            if (command == "filters.save") return SaveFilter(data);
             if (command is not ("export.csv" or "export.analysis")) return StartModule(command, data);
             string input = command=="export.csv" && ReadArg(data,"view")=="traffic" ? trafficFile : source;
             string networks = filter;

@@ -33,6 +33,7 @@ public:
 signals:
     void changed();
     void tablePage(const QVariantMap &page);
+    void filterSaved(const QString &kind, const QString &value);
     void placementTarget(const QVariantMap &result);
 private:
     void send(const QString &name,const QJsonObject &data);

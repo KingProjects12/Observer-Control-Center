@@ -132,6 +132,49 @@ with foreign:
             assert "error" in call(pipe,"analysis.tcp",{})
             assert "error" in call(pipe,"filters.save",{"kind":"analysis","text":"bad"})
             assert not call(pipe,"snapshot")["result"]["filter"]
+            state=call(pipe,"snapshot")["result"]
+            assert state["filter"]==state["natFilter"]==""
+            nat=profile/"nat-network-filters.txt"
+            analysis=profile/"analysis-network-filters.txt"
+            assert not nat.exists() and not analysis.exists()
+            def save(kind,text,previous=""):
+                return call(pipe,"filters.save",dict(kind=kind,text=text,previous=previous))
+            network="192.0.2.0/24"
+            other="203.0.113.0/24"
+            assert save("nat",network+";"+network)["result"]["value"]==network
+            assert save("analysis",other)["result"]["value"]==other
+            assert nat.read_text()==network and analysis.read_text()==other
+            nat.write_text(other)
+            assert save("nat","",network)["error"]["code"]=="state"
+            assert nat.read_text()==other and not list(profile.glob("*.tmp"))
+            assert call(pipe,"reports.refresh")["result"]["natFilter"]==other
+            for kind in ("nat","analysis"):
+                assert save(kind,"",other)["result"]["value"]==""
+            assert nat.read_bytes()==analysis.read_bytes()==b""
+            print("PASS independent filters, empty profile, normalized CIDR and stale edit protection")
+            prefs=state["settings"]
+            changed=dict(language="ru",theme="winter",snow=False)
+            assert call(pipe,"settings.save",changed)["result"]["accepted"]
+            read_prefs=call(pipe,"snapshot")["result"]["settings"]
+            assert all(read_prefs[k]==v for k,v in changed.items())
+            assert read_prefs["autoCheck"]==prefs["autoCheck"]
+            assert "error" in call(pipe,"settings.save",dict(changed,theme="unknown"))
+            assert call(pipe,"settings.save",prefs)["result"]["accepted"]
+            assert call(pipe,"snapshot")["result"]["settings"]==prefs
+            print("PASS theme, language, snow and unchanged stable update preference")
+            pages=root/"pages.csv"
+            pages.write_text("Router;Port\n"+"".join(f"router_{i};{i}\n" for i in range(56)))
+            selected=call(pipe,"reports.select",dict(path=str(pages)))["result"]
+            assert selected["receipt"] is None
+            for off,expected in [(0,25),(25,25),(50,6),(90,0)]:
+                page=call(pipe,"table.page",dict(view="csv",offset=off))["result"]
+                assert page["total"]==56 and len(page["rows"])==expected
+                assert page["rows"]==[[f"router_{i}",str(i)] for i in range(off,off+expected)]
+            pages.write_text("Router;Port\nUpdated;443\n")
+            assert call(pipe,"reports.refresh")["result"]["reportRevision"]>selected["reportRevision"]
+            assert call(pipe,"table.page",dict(view="csv"))["result"]["rows"]==[["Updated","443"]]
+            assert "error" not in call(pipe,"reports.select",dict(path=str(source)))
+            print("PASS first, next, final, empty page and refresh after replacing the same CSV")
             later=root/"later.csv"
             later.write_text(source.read_text().replace("203.0.113.18","203.0.113.19"))
             compare=call(pipe,"analysis.compare",{"files":[str(source)],"later":[str(later)]})

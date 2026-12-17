@@ -45,6 +45,7 @@ Window {
         focus: true
         activeFocusOnTab: true
         Accessible.role: Accessible.Pane
+        Accessible.focusable: true
         Accessible.name: win.name
         Accessible.description: qsTr("Стрелки для перемещения, Enter для сохранения, Esc для отмены.")
         acceptedButtons: Qt.LeftButton | Qt.RightButton

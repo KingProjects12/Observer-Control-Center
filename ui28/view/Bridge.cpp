@@ -107,6 +107,7 @@ void Bridge::accept(const QJsonObject &frame)
             auto result=frame.value("result").toObject();
             if (cmd=="widgets.target") { emit placementTarget(result.toVariantMap()); return; }
             if (cmd=="table.page") { emit tablePage(result.toVariantMap()); return; }
+            if (cmd=="filters.save") emit filterSaved(result["kind"].toString(),result["value"].toString());
             issue.clear();if(result.contains("sequence"))apply(result);
         }
     }

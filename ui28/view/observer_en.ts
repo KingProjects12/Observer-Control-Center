@@ -119,6 +119,11 @@
 </context>
 <context>
     <name>Main</name>
+    <message><source>Фильтр · </source><translation>Filter · </translation></message>
+    <message><source>Вернуть сохранённый</source><translation>Restore saved</translation></message>
+    <message><source>Фильтр изменён в другом окне. Верните сохранённый вариант перед повторным редактированием.</source><translation>The filter changed in another window. Restore the saved version before editing again.</translation></message>
+    <message><source>Фильтры сохранены.</source><translation>Filters saved.</translation></message>
+    <message><source>Сохранено. Все назначения.</source><translation>Saved. All destinations.</translation></message>
     <message><source>Роутеры</source><translation>Routers</translation></message>
     <message><source>Отчёты</source><translation>Reports</translation></message>
     <message><source>Фильтры</source><translation>Filters</translation></message>

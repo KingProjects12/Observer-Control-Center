@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-",ignore_cleanup_errors=Tr
         with Image.open(path) as pic:
             assert pic.width>=620 and max(ImageStat.Stat(pic.convert("RGB")).stddev)>13
             return pic.convert("RGB").copy()
-    try:
+    def exercise_app():
         dpi=user.GetDpiForWindow(main.handle)
         print(platform.platform(),"actual window DPI",dpi,flush=True)
         assert dpi==(120 if "--125" in sys.argv else 96)
@@ -180,6 +180,13 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-",ignore_cleanup_errors=Tr
         if "--125" not in sys.argv:
             from export_ui import exercise_exports
             exercise_exports(ui,main,fixture,output,wait,press,element,selected)
+    try:
+        if "--workspace" in sys.argv:
+            from workspace_ui import exercise_workspace
+            wait(lambda:element("Ядро 2.7.3"),"verified local provider")
+            exercise_workspace(ui,main,fixture,output,wait,press,element,find,frame)
+        else:
+            exercise_app()
     finally:
         if proc.poll() is None:
             print("Closing application",main.window_text(),flush=True)
@@ -193,4 +200,6 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-",ignore_cleanup_errors=Tr
     assert proc.returncode==0 and list(folder.iterdir())==[exe]
     # ARM emulation can keep the image mapped briefly after exit.
     wait(remove_exited_copy,"release portable image after orderly exit",30)
-    print("PASS router snapshot update, mouse/keyboard/UIA island, dock, core export, Explorer selection, orderly exit",flush=True)
+    if "--workspace" not in sys.argv:
+        print("PASS router snapshot update, mouse/keyboard/UIA island, dock, core export, Explorer selection",flush=True)
+    print("PASS orderly exit and standalone image cleanup",flush=True)

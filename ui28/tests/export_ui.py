@@ -109,17 +109,19 @@ def exercise_exports(ui,main,fixture,output,wait,press,element,selected):
         if not badge or not primary:
             time.sleep(.025)
             continue
-        description=badge.element_info.element.CurrentHelpText or ""
+        # Qt exposes Accessible.description through UIA_FullDescriptionPropertyId.
+        description=badge.element_info.element.GetCurrentPropertyValue(30159) or ""
+        router_label=primary.element_info.element.GetCurrentPropertyValue(30159) or ""
         if len(observed)<5 and description not in observed:
             observed.add(description)
-            print("Observed badge",repr(description),repr(primary.element_info.element.CurrentHelpText),flush=True)
+            print("Observed badge",repr(description),repr(router_label),flush=True)
         match=re.fullmatch(r"(CSV|XLSX)\s+(\d+)/(\d+)",description)
         if match and match[1] not in seen:
-            assert 0<=int(match[2])<=int(match[3])
-            assert primary.element_info.element.CurrentHelpText=="Роутеров в отчёте: 1"
+            assert 0<=int(match[2])<=int(match[3])=={"CSV":3,"XLSX":4}[match[1]]
+            assert router_label=="Роутеров в отчёте: 1",router_label
             seen.add(match[1])
             r=small.rectangle()
-            if ui.from_point(r.left+30,r.top+30).handle==small.handle:
+            if ui.from_point(r.left+30,r.top+30).process_id()==pid:
                 ImageGrab.grab(bbox=(r.left,r.top,r.right,r.bottom)).save(output/("island-"+match[1]+".png"))
             print("PASS export badge and unchanged router status",description,flush=True)
         time.sleep(.025)

@@ -223,17 +223,62 @@ ApplicationWindow {
                 ColumnLayout {
                     Txt {text:qsTr("Сети назначения IPv4");font.pixelSize:19;font.weight:Font.DemiBold}
                     Txt {text:qsTr("Укажите CIDR через запятую. Пустое поле включает все назначения.");color:"#bad0dc";Layout.fillWidth:true}
-                    Repeater {model:[{key:"nat",label:qsTr("Сбор NAT")},{key:"analysis",label:qsTr("Анализ CSV")}]
-                        ColumnLayout {required property var modelData;Layout.fillWidth:true
-                            Txt {text:modelData.label}
+                    Repeater {model:["nat","analysis"]
+                        ColumnLayout {
+                            id:filterRow
+                            required property string modelData
+                            readonly property string label:modelData==="nat"?qsTr("Сбор NAT"):qsTr("Анализ CSV")
+                            readonly property string saved:modelData==="nat"?(root.dataState.natFilter||""):(root.dataState.filter||"")
+                            property string previous:""
+                            property bool confirmed:false
+                            property bool pending:false
+                            readonly property bool draft:entry.text!==previous
+                            Layout.fillWidth:true
+                            function loadValue(value) { previous=value; entry.text=value; confirmed=false }
+                            onSavedChanged:if(entry && !draft && !pending && previous!==saved)loadValue(saved)
+                            Component.onCompleted:loadValue(saved)
+                            Connections {
+                                target:core
+                                function onFilterSaved(kind,value) {
+                                    if(kind!==filterRow.modelData) return
+                                    filterRow.loadValue(value)
+                                    filterRow.confirmed=true
+                                    filterRow.pending=false
+                                }
+                                function onChanged() {
+                                    if(!core.online || core.error) filterRow.pending=false
+                                }
+                            }
+                            Txt {text:filterRow.label}
                             RowLayout {Layout.fillWidth:true
                                 TextField {id:entry;Layout.fillWidth:true;selectByMouse:true
-                                    property string saved:modelData.key==="nat"?(root.dataState.natFilter||""):(root.dataState.filter||"")
-                                    onSavedChanged:if(!activeFocus)text=saved
-                                    Component.onCompleted:text=saved
+                                    Accessible.name:qsTr("Фильтр · ")+filterRow.label
+                                    readOnly:filterRow.pending
+                                    onTextChanged:filterRow.confirmed=false
+                                    onAccepted:if(storeFilter.enabled)storeFilter.clicked()
                                 }
-                                Action {text:qsTr("Сохранить");enabled:core.online&&!root.busy;onClicked:core.command("filters.save",{kind:modelData.key,text:entry.text})}
+                                Action {
+                                    id:storeFilter
+                                    text:qsTr("Сохранить")
+                                    Accessible.name:text+" · "+filterRow.label
+                                    enabled:core.online&&!root.busy&&!filterRow.pending && filterRow.saved===filterRow.previous
+                                    onClicked:{
+                                        filterRow.confirmed=false
+                                        filterRow.pending=true
+                                        core.command("filters.save",{kind:filterRow.modelData,text:entry.text,previous:filterRow.previous})
+                                    }
+                                }
+                                Action {
+                                    visible:filterRow.previous!==filterRow.saved || filterRow.draft
+                                    enabled:!filterRow.pending
+                                    text:qsTr("Вернуть сохранённый")
+                                    onClicked:filterRow.loadValue(filterRow.saved)
+                                }
                             }
+                            Txt {visible:filterRow.previous!==filterRow.saved && !filterRow.confirmed;Layout.fillWidth:true
+                                text:qsTr("Фильтр изменён в другом окне. Верните сохранённый вариант перед повторным редактированием.");color:"#ffd0ab"}
+                            Txt {visible:filterRow.confirmed;Layout.fillWidth:true;color:"#a8ebcc"
+                                text:entry.text?qsTr("Фильтры сохранены."):qsTr("Сохранено. Все назначения.")}
                         }
                     }
                     Item {Layout.fillHeight:true}

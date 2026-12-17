@@ -85,6 +85,16 @@ def key(vk):
     assert user.PostMessageW(card.handle,0x101,vk,flags|0xc0000000)
     time.sleep(.10)
 
+def focus_card():
+    # Place accessibility focus on the actual card, never on a system window.
+    from pywinauto.uia_defines import IUIA
+    uia=IUIA().iuia
+    root=uia.ElementFromHandle(card.handle)
+    target=wait(lambda:root.FindFirst(4,uia.CreatePropertyCondition(30005,"Роутеры")),
+                "widget accessibility focus",5)
+    target.SetFocus()
+    print("Qt card focus",target.CurrentHasKeyboardFocus,"card",card.rectangle(),flush=True)
+
 def drag(dx,dy,steps,cancel=False):
     rect=card.rectangle()
     x,y=rect.left+round(cell*.3),rect.top+round(cell*.3)
@@ -93,6 +103,7 @@ def drag(dx,dy,steps,cancel=False):
     if direct:
         mouse.press(coords=(x,y))
     else:
+        focus_card()
         for _ in range(abs(dx)): key(0x27 if dx>0 else 0x25)
         for _ in range(abs(dy)): key(0x28 if dy>0 else 0x26)
     try:
@@ -133,8 +144,8 @@ def choose(parent,option):
     direct=pointer(x,y)
     if direct: mouse.click(button="right",coords=(x,y))
     else:
-        send(card.handle,0x204,2,x,y)
-        send(card.handle,0x205,0,x,y)
+        focus_card()
+        key(0x5d) # Menu key
     item=wait(lambda:menu_item(parent),"context menu "+parent)
     center=item.rectangle().mid_point()
     if direct: mouse.move(coords=(center.x,center.y))
@@ -161,6 +172,15 @@ try:
     physical=pointer(start_rect.left+22,start_rect.top+23)
     if not physical:
         print("::warning::Windows 11 desktop is covered. Testing keyboard placement and UIA menus only. Physical drag runs separately on x64.",flush=True)
+    else:
+        # Exercise keyboard cancellation on an active and unobstructed card too.
+        mouse.click(coords=(start_rect.left+22,start_rect.top+23))
+        key(0x28)
+        wait(lambda:window("Observer · Сетка"),"grid via keyboard",5)
+        key(0x1b)
+        wait(lambda:not window("Observer · Сетка"),"keyboard move cancelled",5)
+        assert position()==(0,0) and layout.read_bytes()==legacy
+        print("PASS keyboard arrows, Esc and unchanged legacy layout",flush=True)
     assert layout.read_bytes()==legacy
     drag(0,1,12)
     assert position()==(0,1),position()

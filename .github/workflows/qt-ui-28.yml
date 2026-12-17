@@ -102,6 +102,7 @@ jobs:
       matrix:
         include:
           - {os: windows-latest, scenario: application}
+          - {os: windows-latest, scenario: workspace}
           - {os: windows-11-arm, scenario: application}
           - {os: windows-latest, scenario: widgets}
           - {os: windows-latest, scenario: widgets-qt125}
@@ -133,6 +134,9 @@ jobs:
       - name: Launch app, test island and exports
         if: matrix.scenario == 'application'
         run: python ui28/tests/test_desktop.py portable/Observer28.exe ${{ matrix.os == 'windows-11-arm' && '--125' || '' }}
+      - name: Verify the workspace through the Dock, settings and widget editor
+        if: matrix.scenario == 'workspace'
+        run: python ui28/tests/test_desktop.py portable/Observer28.exe --workspace
       - name: Desktop widget drag, cancel, menus and restart
         if: matrix.scenario == 'widgets'
         run: python ui28/tests/test_widgets.py portable/Observer28.exe ${{ matrix.os == 'windows-11-arm' && '--125' || '' }}

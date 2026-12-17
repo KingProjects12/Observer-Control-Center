@@ -46,7 +46,7 @@ internal sealed partial class Workspace
         {
             var path=LocalCsv(ReadArg(args,"path"));
             LoadTraffic(path);
-            trafficSelected=true; Notify(); return Snapshot();
+            trafficSelected=true; reportRevision++; Notify(); return Snapshot();
         }
         if (command is "analysis.run" or "analysis.compare")
         {
@@ -186,6 +186,7 @@ internal sealed partial class Workspace
         string view=ReadArg(args,"view"), query=ReadArg(args,"query").Trim();
         int offset=Math.Max(0,args["offset"]?.GetValue<int>() ?? 0);
         string[] columns; IEnumerable<string[]> rows;
+        int? knownTotal=null;
         if (view == "traffic")
         {
             columns=["Rank","Name","IP","MAC","Download","Upload","Total","TotalBytes","Status","Window"];
@@ -203,7 +204,11 @@ internal sealed partial class Workspace
                 var table=tableData;
                 if (connectionCount!=table.Rows.Count) { connectionCount=table.Rows.Count; Notify(); }
                 columns=table.Columns.Cast<DataColumn>().Select(c=>c.ColumnName).ToArray();
-                rows=table.Rows.Cast<DataRow>().Select(r=>columns.Select(col=>r[col]?.ToString() ?? "").ToArray());
+                if (query.Length==0) knownTotal=table.Rows.Count;
+                var records=knownTotal.HasValue
+                    ? Enumerable.Range(Math.Min(offset,table.Rows.Count),Math.Clamp(table.Rows.Count-offset,0,25)).Select(i=>table.Rows[i])
+                    : table.Rows.Cast<DataRow>();
+                rows=records.Select(r=>columns.Select(col=>r[col]?.ToString() ?? "").ToArray());
             }
         }
         else
@@ -228,9 +233,10 @@ internal sealed partial class Workspace
         int col=Math.Clamp(args["column"]?.GetValue<int>() ?? 0,0,Math.Max(0,columns.Length-1));
         var data=new List<string[]>(); int total=0;
         foreach(var row in rows) {
-            if (total>=offset && data.Count<25) data.Add(row.Skip(col).Take(10).Select(v=>Clip(v,256)).ToArray());
+            if ((knownTotal.HasValue || total>=offset) && data.Count<25) data.Add(row.Skip(col).Take(10).Select(v=>Clip(v,256)).ToArray());
             total++;
         }
+        total=knownTotal??total;
         return new {view, query=Clip(query,256), offset, column=col, total, columnCount=columns.Length,
             columns=columns.Skip(col).Take(10).Select(v=>Clip(v,128)).ToArray(), rows=data, request=Clip(ReadArg(args,"request"),128)};
     }

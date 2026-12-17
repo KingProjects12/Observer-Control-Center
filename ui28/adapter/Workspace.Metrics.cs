@@ -37,6 +37,12 @@ internal sealed partial class Workspace
 
     private void SelectSource(string path, bool explicitlySelected, int? rowCount = null)
     {
+        if (source!=path || explicitlySelected)
+        {
+            reportRevision++;
+            if (activity?.command.StartsWith("export.",StringComparison.Ordinal)==true && running==null)
+            { receipt=null; activity=null; }
+        }
         source = path;
         sourceSelected = explicitlySelected;
         analysisResult = null;

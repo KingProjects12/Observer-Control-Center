@@ -15,17 +15,24 @@ ColumnLayout {
     readonly property var lines: pageData.rows || []
     readonly property string operationState: (core.state.activity || {}).state || ""
     readonly property string source: view === "traffic" ? (core.state.trafficFile || "") : (core.state.source || "")
+    readonly property int reportRevision: core.state.reportRevision || 0
+    readonly property bool online: core.online
     function refresh() {
         if (!visible || !core.online) return
         request = view + "-" + (++revision) + "-" + Date.now()
         core.command("table.page", {view:view, offset:offset, column:column, query:search.text, request:request})
     }
-    function reset() { offset=0; column=0; pageData=({}); fetch.restart() }
+    function reset() {
+        request=""; offset=0; column=0; pageData=({})
+        if (visible && online) fetch.restart()
+    }
     onVisibleChanged: if (visible) reset()
     onViewChanged: reset()
     onSourceChanged: reset()
+    onOnlineChanged: reset()
+    onReportRevisionChanged: reset()
     onOperationStateChanged: if (operationState !== "running") reset()
-    Timer { id:fetch; interval:180; onTriggered:root.refresh() }
+    Timer { id:fetch; interval:90; onTriggered:root.refresh() }
     Connections {
         target:core
         function onTablePage(page) { if (root.visible && root.request === page.request) root.pageData=page }
