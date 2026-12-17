@@ -153,13 +153,17 @@ with foreign:
             assert nat.read_bytes()==analysis.read_bytes()==b""
             print("PASS independent filters, empty profile, normalized CIDR and stale edit protection")
             prefs=state["settings"]
-            changed=dict(language="ru",theme="winter",snow=False)
-            assert call(pipe,"settings.save",changed)["result"]["accepted"]
+            alt=next(t["id"] for t in state["themes"] if t["id"]!=prefs["theme"])
+            changed=dict(language="ru" if prefs["language"]=="en" else "en",
+                         theme=alt,snow=not prefs["snow"])
+            saved_prefs=call(pipe,"settings.save",changed)
+            assert saved_prefs.get("result",{}).get("accepted"),saved_prefs.get("error")
             read_prefs=call(pipe,"snapshot")["result"]["settings"]
             assert all(read_prefs[k]==v for k,v in changed.items())
             assert read_prefs["autoCheck"]==prefs["autoCheck"]
             assert "error" in call(pipe,"settings.save",dict(changed,theme="unknown"))
-            assert call(pipe,"settings.save",prefs)["result"]["accepted"]
+            saved_prefs=call(pipe,"settings.save",prefs)
+            assert saved_prefs.get("result",{}).get("accepted"),saved_prefs.get("error")
             assert call(pipe,"snapshot")["result"]["settings"]==prefs
             print("PASS theme, language, snow and unchanged stable update preference")
             pages=root/"pages.csv"
