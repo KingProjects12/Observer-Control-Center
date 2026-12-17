@@ -93,7 +93,9 @@ internal sealed class WidgetWorkspace
     {
         var w = Get(d);
         var dest = Nearest(d,w);
-        return new { id = w.Id, request = Text(d,"request"), valid = dest != null, column = dest?.Column, row = dest?.Row };
+        string request=Text(d,"request");
+        if (request.Length > 128) throw new ArgumentException("Недопустимый запрос позиции.");
+        return new { id = w.Id, request, valid = dest != null, column = dest?.Column, row = dest?.Row };
     }
     internal void Change(JsonObject d)
     {

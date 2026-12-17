@@ -2,9 +2,14 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Security.Cryptography;
 
 internal static class Program
 {
+    // Keep only a per-process keyed fingerprint and the reply, never the request (it can contain credentials).
+    private static readonly byte[] SessionKey = RandomNumberGenerator.GetBytes(32);
+    private sealed record Answer(byte[] Fingerprint, object Reply);
+
     static async Task<int> Main(string[] args)
     {
         if(args.Length!=2 || !Guid.TryParseExact(args[0],"N",out _) || !int.TryParse(args[1],out int pid)) return 2;
@@ -18,7 +23,7 @@ internal static class Program
             catch(OperationCanceledException) { }
         });
         var workspace=new Workspace();
-        var seen=new Dictionary<string,object>();
+        var seen=new Dictionary<Guid,Answer>();
         try
         {
             while(!stop.IsCancellationRequested)
@@ -27,14 +32,14 @@ internal static class Program
                 await pipe.WaitForConnectionAsync(stop.Token);
                 if(!LocalPipe.IsOwner(pipe,parent))continue;
                 try { await Serve(pipe,workspace,seen,stop.Token); }
-                catch(Exception ex) when(ex is IOException or JsonException or InvalidDataException or InvalidOperationException) { }
+                catch(Exception ex) when(ex is IOException or JsonException or InvalidDataException or InvalidOperationException or FormatException or ArgumentException) { }
             }
         }
         catch(OperationCanceledException) when(stop.IsCancellationRequested) { }
         finally { await workspace.Stop(); }
         return 0;
     }
-    private static async Task Serve(Stream pipe,Workspace ws,Dictionary<string,object> seen,CancellationToken ct)
+    private static async Task Serve(Stream pipe,Workspace ws,Dictionary<Guid,Answer> seen,CancellationToken ct)
     {
         using var session=CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token=session.Token;
@@ -57,7 +62,7 @@ internal static class Program
                 {
                     var req=await read;
                     string requestId=req["id"]?.GetValue<string>()??"";
-                    if(!Guid.TryParse(requestId,out _)) throw new InvalidDataException("Invalid request id");
+                    if(!Guid.TryParse(requestId,out var key)) throw new InvalidDataException("Invalid request id");
                     string command=req["command"]?.GetValue<string>()??"";
                     if (req["version"]?.GetValue<int>() != 1)
                     {
@@ -65,15 +70,26 @@ internal static class Program
                         return;
                     }
                     bool effect=command is not ("snapshot" or "reports.refresh" or "table.page" or "widgets.target" or "widgets.refresh");
-                    if(!seen.TryGetValue(requestId,out var reply))
+                    object reply;
+                    var fingerprint = effect || seen.ContainsKey(key)
+                        ? HMACSHA256.HashData(SessionKey,JsonSerializer.SerializeToUtf8Bytes(req)) : Array.Empty<byte>();
+                    if(seen.TryGetValue(key,out var prior))
+                        reply = CryptographicOperations.FixedTimeEquals(fingerprint,prior.Fingerprint)
+                            ? prior.Reply
+                            : new {id=requestId,error=new {code="conflict",message="Идентификатор уже использован для другой команды."}};
+                    else
                     {
-                        try { reply=new {id=requestId,result=ws.Execute(command,req["data"] as JsonObject ?? new JsonObject())}; }
+                        try
+                        {
+                            if(req["data"] is not JsonObject data) throw new ArgumentException("Ожидается объект data.");
+                            reply=new {id=requestId,result=ws.Execute(command,data)};
+                        }
                         catch(Exception ex)
                         {
                             string code=ex switch {NotSupportedException=>"unsupported",InvalidOperationException=>"state",IOException=>"io",UnauthorizedAccessException=>"access",_=>"invalid"};
-                            reply=new {id=requestId,error=new {code,message=ex.Message}};
+                            reply=new {id=requestId,error=new {code,message=ex.Message.Length>600 ? ex.Message[..600] : ex.Message}};
                         }
-                        if(effect){if(seen.Count>=128)seen.Remove(seen.Keys.First());seen[requestId]=reply;}
+                        if(effect){if(seen.Count>=128)seen.Remove(seen.Keys.First());seen[key]=new Answer(fingerprint,reply);}
                     }
                     await Protocol.Write(pipe,reply,token);
                     read=Protocol.Read(pipe,token);

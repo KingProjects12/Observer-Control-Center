@@ -11,6 +11,7 @@ internal sealed partial class Workspace
 
     private object? AnalysisSummary() => analysisResult is not { } a ? null : new {
         destinations=a.Endpoints.Count, sources=a.Sources.Count, files=a.Audit.Count, changes=a.Changes.Count,
+        openTcp=a.Endpoints.Count(e=>e.TcpStatus=="TCP OPEN"), udp=a.Endpoints.Count(e=>e.Protocol=="UDP"),
         canCheckTcp=NetworkFilters.Parse(a.Target).SupportsTcpCheck && a.Endpoints.Any(e => e.Protocol=="TCP")
     };
 
@@ -37,21 +38,23 @@ internal sealed partial class Workspace
                 ct.ThrowIfCancellationRequested();
                 var result = RouterHealthProbe.CheckAsync(address).GetAwaiter().GetResult();
                 ct.ThrowIfCancellationRequested();
-                lock(gate) Log(result);
+                lock(gate) { checkResult=result; Log(result); }
                 return null;
             });
         }
         if (command == "traffic.open")
         {
             var path=LocalCsv(ReadArg(args,"path"));
-            CsvTableReader.ReadTraffic(path); // Establish the same required columns as the desktop application.
-            trafficFile=path; Notify(); return Snapshot();
+            LoadTraffic(path);
+            trafficSelected=true; Notify(); return Snapshot();
         }
         if (command is "analysis.run" or "analysis.compare")
         {
             var first=Files(args,"files");
             var second=command=="analysis.compare" ? Files(args,"later") : Array.Empty<string>();
             string networks=filter;
+            analysisResult=null;
+            receipt=null;
             return Start(command,(ct,progress) => {
                 progress("Анализ CSV",0,0);
                 var combined=AnalyzeFiles(first.Concat(second).ToArray(),networks,ct);
@@ -60,7 +63,7 @@ internal sealed partial class Workspace
                     progress("Сравнение периодов",0,0);
                     AccessAnalyzer.Compare(combined,AnalyzeFiles(first,networks,ct),AnalyzeFiles(second,networks,ct));
                 }
-                lock(gate) { analysisResult=combined; source=first[0]; }
+                lock(gate) { SelectSource(first[0],true); analysisResult=combined; }
                 return combined.Audit.FirstOrDefault(a=>a.Result.StartsWith("ERROR",StringComparison.Ordinal))?.Result;
             });
         }
@@ -82,9 +85,9 @@ internal sealed partial class Workspace
                 Engine.SetTargetSubnet(target);
                 var imp=CentralFlowImporter.Import(path,msg=>progress(msg,0,0),ct);
                 lock(gate) {
-                    source=Path.Combine(imp.Folder,"01_All_Connections.csv");
+                    SelectSource(Path.Combine(imp.Folder,"01_All_Connections.csv"),true,imp.All.Count);
                     reportFile=File.Exists(imp.Excel)?imp.Excel:imp.Folder;
-                    analysisResult=null;
+                    selectedCount=imp.Target.Count;
                 }
                 return imp.Partial ? imp.Status : null;
             });
@@ -114,7 +117,10 @@ internal sealed partial class Workspace
                 ct.ThrowIfCancellationRequested();
                 RemoteVpn.WriteProbeDiagnostic(uri,result);
                 if (!result.Reachable) throw new IOException(result.Error);
-                lock(gate) Log($"TCP · {uri.Host} · {result.ElapsedMilliseconds} ms · {result.LocalAddress} · {result.NetworkAdapter}");
+                lock(gate) {
+                    checkResult=$"TCP · {uri.Host} · {result.ElapsedMilliseconds} ms · {result.LocalAddress} · {result.NetworkAdapter}";
+                    Log(checkResult);
+                }
                 return null;
             });
         }
@@ -144,28 +150,28 @@ internal sealed partial class Workspace
         (string User,string Secret) Credentials(string address) => overrides.TryGetValue(address,out var pair)?pair:(login,password);
         return Start(command,(ct,progress) => {
             // The services retain their own diagnostics; never record credentials or raw authentication replies here.
-            Action<string> log=_ => progress(command=="collection.traffic"?"Сбор трафика":"Сбор NAT",0,0);
+            void LogProgress(string line)
+            {
+                if (command=="collection.traffic") progress(UiText.T("Collecting traffic","Сбор трафика"),0,0);
+                else RouterProgress(line,progress);
+            }
             try
             {
                 if (command=="collection.traffic")
                 {
                     var user=Credentials(routers[0]);
-                    var result=TrafficMonitor.Run(routers[0],user.User,user.Secret,https,vpn,period,ct,log);
-                    lock(gate) { trafficFile=result.Csv; reportFile=File.Exists(result.Excel)?result.Excel:result.Csv; }
+                    var result=TrafficMonitor.Run(routers[0],user.User,user.Secret,https,vpn,period,ct,LogProgress);
+                    lock(gate) { LoadTraffic(result.Csv); trafficSelected=true; reportFile=File.Exists(result.Excel)?result.Excel:result.Csv; }
                     return File.Exists(result.Excel) ? null : "Сохранён CSV. Книга Excel недоступна.";
                 }
                 Engine.SetTargetSubnet(target);
-                var batch=BatchNatCollector.Run(routers,login,password,https,vpn,samples,interval,ReportLocator.ResultsRoot,ct,log,
+                BeginRouterStatus(routers,prior);
+                var batch=BatchNatCollector.Run(routers,login,password,https,vpn,samples,interval,ReportLocator.ResultsRoot,ct,LogProgress,
                     (address,token,report) => {
                         var user=Credentials(address);
                         return Engine.Run(false,address,user.User,user.Secret,https,samples,interval,token,report,vpn);
                     },prior);
-                lock(gate) {
-                    lastBatch=batch;
-                    this.routers=batch.Statuses.Select(r=>new RouterRow(r.Router,r.Status,r.AllRows)).ToArray();
-                    source=Path.Combine(batch.Folder,"01_All_Connections.csv"); analysisResult=null;
-                    reportFile=File.Exists(batch.Excel)?batch.Excel:batch.Folder;
-                }
+                lock(gate) FinishBatch(batch);
                 ct.ThrowIfCancellationRequested();
                 return batch.Complete==batch.Statuses.Length?null:$"Завершено {batch.Complete} из {batch.Statuses.Length}.";
             }
@@ -180,9 +186,14 @@ internal sealed partial class Workspace
         string view=ReadArg(args,"view"), query=ReadArg(args,"query").Trim();
         int offset=Math.Max(0,args["offset"]?.GetValue<int>() ?? 0);
         string[] columns; IEnumerable<string[]> rows;
-        if (view is "csv" or "traffic")
+        if (view == "traffic")
         {
-            string path=view=="csv"?source:trafficFile;
+            columns=["Rank","Name","IP","MAC","Download","Upload","Total","TotalBytes","Status","Window"];
+            rows=traffic.Select(d=>new[]{d.Rank.ToString(),d.Name,d.IP,d.MAC,d.Download,d.Upload,d.Total,d.TotalBytes.ToString(),d.Status,d.Window});
+        }
+        else if (view == "csv")
+        {
+            string path=source;
             if (!File.Exists(path)) { columns=[]; rows=[]; }
             else
             {
@@ -190,6 +201,7 @@ internal sealed partial class Workspace
                 if (tableData==null || path!=tablePath || stamp!=tableStamp)
                 { tableData=CsvTableReader.ReadTable(path); tablePath=path; tableStamp=stamp; }
                 var table=tableData;
+                if (connectionCount!=table.Rows.Count) { connectionCount=table.Rows.Count; Notify(); }
                 columns=table.Columns.Cast<DataColumn>().Select(c=>c.ColumnName).ToArray();
                 rows=table.Rows.Cast<DataRow>().Select(r=>columns.Select(col=>r[col]?.ToString() ?? "").ToArray());
             }
@@ -199,11 +211,15 @@ internal sealed partial class Workspace
             var a=analysisResult;
             if (running!=null && activity?.command=="analysis.tcp") throw new InvalidOperationException("Проверка ещё выполняется.");
             (columns,rows)=view switch {
-                "endpoints" => (new[]{"IP","Port","Protocol","Observations","Sources","TCP","Service"},(a?.Endpoints ?? []).Select(r=>new[]{r.IP,r.Port,r.Protocol,r.Observations,r.Sources,r.TcpStatus,r.ServiceHint})),
-                "sources" => (new[]{"Router","SourceIP","DestinationIP","Port","Protocol","Observations"},(a?.Sources ?? []).Select(r=>new[]{r.Router,r.SourceIP,r.DestinationIP,r.DestinationPort,r.Protocol,r.Observations})),
+                "endpoints" or "tcp" => (new[]{"IP","Port","Protocol","Observations","Sources","Routers","TCP","Service","Review","CheckedAt","FirstSeen","LastSeen","CheckDetail"},
+                    (a?.Endpoints ?? []).Where(r=>view!="tcp" || r.Protocol=="TCP")
+                        .Select(r=>new[]{r.IP,r.Port,r.Protocol,r.Observations,r.Sources,r.Routers,r.TcpStatus,r.ServiceHint,r.Review,r.CheckedAt,r.FirstSeen,r.LastSeen,r.CheckDetail})),
+                "sources" => (new[]{"Router","SourceIP","SourceName","SourceMAC","DestinationIP","Port","Protocol","Observations","FirstSeen","LastSeen"},
+                    (a?.Sources ?? []).Select(r=>new[]{r.Router,r.SourceIP,r.SourceName,r.SourceMAC,r.DestinationIP,r.DestinationPort,r.Protocol,r.Observations,r.FirstSeen,r.LastSeen})),
                 "changes" => (new[]{"IP","Port","Protocol","Earlier","Later","Change"},(a?.Changes ?? []).Select(r=>new[]{r.IP,r.Port,r.Protocol,r.Earlier,r.Later,r.Change})),
                 "sourceChanges" => (new[]{"Router","SourceIP","DestinationIP","Port","Protocol","Earlier","Later","Change"},(a?.SourceChanges ?? []).Select(r=>new[]{r.Router,r.SourceIP,r.DestinationIP,r.DestinationPort,r.Protocol,r.Earlier,r.Later,r.Change})),
-                "audit" => (new[]{"File","Result","Read","Accepted","Duplicate","Outside","Invalid"},(a?.Audit ?? []).Select(r=>new[]{Path.GetFileName(r.File),r.Result,r.Rows,r.Accepted,r.Duplicate,r.ReverseOrOutside,r.Invalid})),
+                "audit" => (new[]{"File","Result","Read","Accepted","Duplicate","Outside","Invalid","Unsupported"},
+                    (a?.Audit ?? []).Select(r=>new[]{r.File,r.Result,r.Rows,r.Accepted,r.Duplicate,r.ReverseOrOutside,r.Invalid,r.Unsupported})),
                 _ => throw new ArgumentException("Неизвестная таблица.")
             };
         }
@@ -215,7 +231,7 @@ internal sealed partial class Workspace
             if (total>=offset && data.Count<25) data.Add(row.Skip(col).Take(10).Select(v=>Clip(v,256)).ToArray());
             total++;
         }
-        return new {view, query, offset, column=col, total, columnCount=columns.Length,
-            columns=columns.Skip(col).Take(10).Select(v=>Clip(v,128)).ToArray(), rows=data, request=ReadArg(args,"request")};
+        return new {view, query=Clip(query,256), offset, column=col, total, columnCount=columns.Length,
+            columns=columns.Skip(col).Take(10).Select(v=>Clip(v,128)).ToArray(), rows=data, request=Clip(ReadArg(args,"request"),128)};
     }
 }

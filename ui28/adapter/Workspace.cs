@@ -6,14 +6,15 @@ using System.Threading.Channels;
 
 internal sealed record Activity(string id, string command, string state, string stage = "", int done = 0, int total = 0, string error = "");
 internal sealed record Receipt(string path, int csvFiles, string? workbook, string? workbookError);
-internal sealed record RouterRow(string name, string status, string observations);
+internal sealed record RouterRow(string name, string status, string observations, string selected="", string samples="");
 internal sealed partial class Workspace
 {
     internal static readonly string[] Commands = ["snapshot", "reports.refresh", "reports.select", "filters.save",
         "export.csv", "export.analysis", "result.reveal", "operation.cancel",
         "analysis.run", "analysis.compare", "analysis.tcp", "table.page", "traffic.open", "flow.import",
         "collection.nat", "collection.retry", "collection.traffic", "router.probe", "report.reveal",
-        "widgets.refresh", "widgets.target", "widgets.change", "settings.save", "updates.check", "router.health"];
+        "widgets.refresh", "widgets.target", "widgets.change", "settings.save", "updates.check", "router.health",
+        "journal.clear", "reports.folder"];
     private readonly object gate = new();
     private readonly List<string> journal = [];
     private readonly Queue<Activity> history = new();
@@ -45,24 +46,38 @@ internal sealed partial class Workspace
         lock (gate) return new { sequence, routers, source, filter, natFilter, readError, activity, receipt,
             themes, settings = new { theme=themeId, snow, language, autoCheck=stableUpdates.AutoCheck },
             version=GitHubReleaseClient.AppVersionText, updateStatus, releaseNotes,
+            trafficTotal, trafficBars, deviceCount=traffic.Count, activeDevices=traffic.Count(d=>d.TotalBytes>0),
+            trafficWindow=Clip(traffic.FirstOrDefault()?.Window??"",120), connectionCount, selectedCount, checkResult,
             layout=desktop.Snapshot, analysis=AnalysisSummary(), trafficFile, reportFile, retryCount=lastBatch?.Statuses.Count(row => row.Status != "COMPLETE") ?? 0,
             journal=journal.ToArray(), history=history.ToArray() };
     }
     private static string Clip(string value, int length) => value.Length > length ? value[..length] : value;
     private string FilterPath(bool nat) => Path.Combine(profile, nat ? "nat-network-filters.txt" : "analysis-network-filters.txt");
-    private static string ReadSetting(string path) => File.Exists(path) ? File.ReadAllText(path).Trim() : "";
+    private static string ReadSetting(string path)
+    {
+        if (!File.Exists(path)) return "";
+        if (new FileInfo(path).Length > 32768) throw new InvalidDataException("Проверьте размер файла фильтров.");
+        return File.ReadAllText(path).Trim();
+    }
     private void Refresh()
     {
         try
         {
             string? file = ReportLocator.FindLatest("00_Router_Status.csv");
             routers = file == null ? [] : AccessAnalyzer.ReadCsv(file).Where(r => !string.IsNullOrEmpty(r.GetValueOrDefault("Router")))
-                .Select(r=>new RouterRow(Clip(r["Router"],160),Clip(r.GetValueOrDefault("Status",""),100),Clip(r.GetValueOrDefault("AllRows",""),40))).Take(100).ToArray();
-            if (!File.Exists(source)) source = ReportLocator.FindLatest("01_All_Connections.csv") ?? ReportLocator.FindLatest("07_Office_To_Connections.csv") ?? "";
+                .Select(r=>new RouterRow(Clip(r["Router"],160),Clip(r.GetValueOrDefault("Status",""),100),
+                    Clip(r.GetValueOrDefault("AllRows",""),40),Clip(r.GetValueOrDefault("OfficeRows",""),40))).Take(100).ToArray();
+            selectedCount = routers.Length==0 ? null : routers.Sum(r=>int.TryParse(r.selected,out var count)?count:0);
+            if (!sourceSelected || !File.Exists(source))
+            {
+                string path = ReportLocator.FindLatest("01_All_Connections.csv") ?? ReportLocator.FindLatest("07_Office_To_Connections.csv") ?? "";
+                SelectSource(path,false);
+            }
             var refreshedFilter = ReadSetting(FilterPath(false));
             if (filter != refreshedFilter) analysisResult = null;
             filter = refreshedFilter; natFilter = ReadSetting(FilterPath(true)); readError = "";
-            if (!File.Exists(trafficFile)) trafficFile = ReportLocator.FindLatest("08_Top_Traffic.csv") ?? "";
+            if (!File.Exists(trafficFile)) trafficSelected = false;
+            LoadTraffic(trafficSelected ? trafficFile : ReportLocator.FindLatest("08_Top_Traffic.csv") ?? "");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
         { readError = e.Message; }
@@ -93,7 +108,10 @@ internal sealed partial class Workspace
                 case "report.reveal":
                     if (!File.Exists(reportFile) && !Directory.Exists(reportFile)) throw new FileNotFoundException("Отчёт недоступен.");
                     ShellResult.Show(reportFile); return new { opened = true };
-                case "reports.refresh": Refresh(); return Snapshot();
+                case "journal.clear": journal.Clear(); Notify(); return new { accepted = true };
+                case "reports.folder":
+                    if (!Directory.Exists(ReportLocator.ResultsRoot)) throw new DirectoryNotFoundException("Пока нет сохранённых отчётов.");
+                    ShellResult.Show(ReportLocator.ResultsRoot); return new { opened = true };
                 case "operation.cancel":
                     if (activity?.id != ReadArg(data,"operationId") || running == null) throw new InvalidOperationException("Операция уже завершена.");
                     running.Cancel(); return new { accepted=true };
@@ -103,19 +121,22 @@ internal sealed partial class Workspace
                     ShellResult.Show(file); return new { opened=true };
             }
             if (running != null) throw new InvalidOperationException("Дождитесь текущей операции.");
+            if (command == "reports.refresh") { Refresh(); return Snapshot(); }
             if (command == "settings.save") return SavePreferences(data);
             if (command == "updates.check") return CheckReleases();
             if (command == "reports.select")
             {
                 var file = LocalCsv(ReadArg(data,"path"));
                 if (!File.Exists(file)) throw new FileNotFoundException("CSV не найден.");
-                source=file; analysisResult=null; Log("Выбран " + Path.GetFileName(file)); Notify(); return Snapshot();
+                SelectSource(file,true); Log("Выбран " + Path.GetFileName(file)); Notify(); return Snapshot();
             }
             if (command == "filters.save")
             {
                 var kind = ReadArg(data,"kind");
                 if (kind is not ("nat" or "analysis")) throw new ArgumentException("Неизвестный фильтр.");
-                var normalized = NetworkFilters.Parse(ReadArg(data,"text")).Text;
+                string inputText = ReadArg(data,"text");
+                if (inputText.Length > 16384) throw new ArgumentException("Слишком длинный список сетей.");
+                var normalized = NetworkFilters.Parse(inputText).Text;
                 Directory.CreateDirectory(profile);
                 var target = FilterPath(kind=="nat");
                 var stage = target+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -126,13 +147,15 @@ internal sealed partial class Workspace
                 Notify(); return Snapshot();
             }
             if (command is not ("export.csv" or "export.analysis")) return StartModule(command, data);
-            string input = source, networks = filter;
+            string input = command=="export.csv" && ReadArg(data,"view")=="traffic" ? trafficFile : source;
+            string networks = filter;
             var analysis = analysisResult;
             if ((command == "export.csv" || analysis == null) && !File.Exists(input))
                 throw new FileNotFoundException("Выберите существующий CSV.");
             string output = command == "export.csv" ? LocalCsv(ReadArg(data,"path")) :
                 Path.Combine(ReportLocator.ResultsRoot, "Access_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")+"_"+Guid.NewGuid().ToString("N")[..8]);
             if (StringComparer.OrdinalIgnoreCase.Equals(input,output)) throw new ArgumentException("Выберите другой файл назначения.");
+            receipt = null;
             return Start(command, (ct, progress) =>
             {
                 Receipt saved;
@@ -220,14 +243,45 @@ internal static class ShellResult
                     Marshal.ThrowExceptionForHR(SHParseDisplayName(path,IntPtr.Zero,out var item,0,out _));
                     try { Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(item,0,IntPtr.Zero,0)); }
                     finally { Marshal.FreeCoTaskMem(item); }
+                    result.SetResult();
+                    EnsureSelection(path);
                 }
                 finally { CoUninitialize(); }
-                result.SetResult();
             }
-            catch (Exception ex) { result.SetException(ex); }
+            catch (Exception ex) { result.TrySetException(ex); }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         result.Task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+    }
+
+    // On a cold Explorer start the folder can open before its rows are populated.
+    // Only repair an empty selection in that exact view. Never replace a user's selection.
+    private static void EnsureSelection(string path)
+    {
+        var type = Type.GetTypeFromProgID("Shell.Application");
+        if (type == null) return;
+        dynamic shell = Activator.CreateInstance(type)!;
+        string? directory = Path.GetDirectoryName(path);
+        for (int attempt=0; attempt<12; ++attempt)
+        {
+            Thread.Sleep(150);
+            foreach (dynamic window in shell.Windows())
+            {
+                try
+                {
+                    if (window.Busy) continue;
+                    dynamic view = window.Document;
+                    dynamic folder = view.Folder;
+                    if (!StringComparer.OrdinalIgnoreCase.Equals((string)folder.Self.Path,directory)) continue;
+                    if (view.SelectedItems().Count != 0) return;
+                    dynamic item = folder.ParseName(Path.GetFileName(path));
+                    if (item is not null && StringComparer.OrdinalIgnoreCase.Equals((string)item.Path,path))
+                        view.SelectItem(item,1 | 8 | 16);
+                }
+                catch (Exception e) when (e is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+                { /* Explorer may close or navigate while its contents load. */ }
+            }
+        }
     }
 }

@@ -38,13 +38,14 @@ Window {
         preventStealing: true
         cursorShape: win.card.locked ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         onPressed: e => {
-            if (e.button===Qt.RightButton) {menu.popup(e.x,e.y);return}
+            if (e.button===Qt.RightButton) return
             win.desk.begin(win, mapToGlobal(e.x,e.y))
         }
         onPositionChanged: e => {
             if ((e.buttons & Qt.LeftButton) && win.desk.active===win) win.desk.move(mapToGlobal(e.x,e.y))
         }
         onReleased: e => {
+            if (e.button===Qt.RightButton) {menu.popup(grab,e.x,e.y);return}
             if (e.button===Qt.LeftButton && win.desk.active===win) {
                 win.desk.move(mapToGlobal(e.x,e.y))
                 win.desk.end(true)

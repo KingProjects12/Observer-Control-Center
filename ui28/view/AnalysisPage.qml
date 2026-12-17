@@ -24,10 +24,10 @@ ColumnLayout {
     Label {Layout.fillWidth:true;text:"Ранний период: "+(first.length?first.map(p=>p.split(/[\\/]/).pop()).join(", "):(core.state.source || "не выбран"))+
         (second.length?"  ·  Поздний: "+second.map(p=>p.split(/[\\/]/).pop()).join(", "):"");elide:Text.ElideMiddle}
     RowLayout {
-        ComboBox{id:mode;model:["Назначения","Источники","Изменения","Изменения источников","Проверка файлов"]}
+        ComboBox{id:mode;model:["Назначения","Источники","Изменения","Изменения источников","Проверка файлов","Только TCP"]}
         Label {Layout.fillWidth:true;text:root.summary.destinations!==undefined ? "Назначений: "+root.summary.destinations+" · Источников: "+root.summary.sources : "Анализ ещё не выполнен";elide:Text.ElideRight}
     }
-    ReportTable {Layout.fillWidth:true;Layout.fillHeight:true;view:["endpoints","sources","changes","sourceChanges","audit"][mode.currentIndex]}
+    ReportTable {Layout.fillWidth:true;Layout.fillHeight:true;view:["endpoints","sources","changes","sourceChanges","audit","tcp"][mode.currentIndex]}
     FileDialog {
         id:files; fileMode:FileDialog.OpenFiles;nameFilters:["CSV (*.csv)"]
         onAccepted:{

@@ -25,6 +25,7 @@ public:
     QString error() const {return issue;}
     Q_INVOKABLE void command(const QString &name,const QVariantMap &data={});
     Q_INVOKABLE void reconnect();
+    Q_INVOKABLE void copyJournal() const;
     Q_INVOKABLE QRect workArea(QWindow *window=nullptr) const;
     Q_INVOKABLE void showPassive(QWindow *window) const;
     Q_INVOKABLE void placeUnder(QWindow *guide, QWindow *card) const;

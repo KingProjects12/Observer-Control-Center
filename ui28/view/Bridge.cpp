@@ -6,6 +6,7 @@
 #include <QUuid>
 #include <QtEndian>
 #include <QGuiApplication>
+#include <QClipboard>
 #include <QScreen>
 #include <windows.h>
 
@@ -116,6 +117,12 @@ QRect Bridge::workArea(QWindow *window) const
 {
     auto *screen = window ? window->screen() : QGuiApplication::primaryScreen();
     return screen ? screen->availableGeometry() : QRect();
+}
+
+void Bridge::copyJournal() const
+{
+    const auto lines = snapshot.value("journal").toStringList();
+    if (!lines.isEmpty()) QGuiApplication::clipboard()->setText(lines.join('\n'));
 }
 
 void Bridge::showPassive(QWindow *window) const

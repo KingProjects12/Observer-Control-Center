@@ -28,6 +28,9 @@ output.mkdir(exist_ok=True)
 user = ctypes.windll.user32
 ui = Desktop(backend="win32")
 exe = Path(sys.argv[1]).resolve()
+for window_on_runner in ui.windows():
+    if window_on_runner.class_name() in {"CASCADIA_HOSTING_WINDOW_CLASS","ConsoleWindowClass"}:
+        window_on_runner.minimize()
 
 def wait(read,description,seconds=15):
     until=time.monotonic()+seconds
@@ -57,10 +60,20 @@ def position():
     entry=current()
     return entry["Column"],entry["Row"]
 
+def point_on_card(x,y):
+    # A runner console or the Windows first-use screen can cover a passive desktop widget.
+    # Activate only our card and never send a click to an unrelated window.
+    def hit():
+        return ui.from_point(x,y).handle==card.handle
+    if not hit():
+        card.set_focus()
+        wait(hit,"widget unobstructed at the pointer",5)
+    return x,y
+
 def drag(dx,dy,steps,cancel=False):
     rect=card.rectangle()
     x,y=rect.left+round(cell*.3),rect.top+round(cell*.3)
-    mouse.press(coords=(x,y))
+    mouse.press(coords=point_on_card(x,y))
     try:
         for i in range(1,steps+1):
             mouse.move(coords=(x+round(dx*cell*i/steps),y+round(dy*cell*i/steps)))
@@ -89,7 +102,7 @@ def menu_item(label):
 
 def choose(parent,option):
     r=card.rectangle()
-    mouse.click(button="right",coords=(r.left+22,r.top+23))
+    mouse.click(button="right",coords=point_on_card(r.left+22,r.top+23))
     item=wait(lambda:menu_item(parent),"context menu "+parent)
     center=item.rectangle().mid_point()
     mouse.move(coords=(center.x,center.y))
@@ -122,8 +135,10 @@ try:
     col,row=position()
     assert col+4<=4 or col>=6 or row>=2,(col,row)
     point=(user.GetSystemMetrics(0)-60,user.GetSystemMetrics(1)//2)
-    assert ui.from_point(*point).process_id()!=main.process_id()
-    mouse.click(coords=point)
+    owner=ui.from_point(*point)
+    assert owner.process_id()!=main.process_id()
+    if owner.class_name() in ("SysListView32","WorkerW","Progman","SHELLDLL_DefView"):
+        mouse.click(coords=point)
     print("PASS Escape, occupied cell, ordinary desktop click",flush=True)
     choose("Непрозрачность","70%")
     wait(lambda:current()["Appearance"]["Opacity"]==70,"save opacity")

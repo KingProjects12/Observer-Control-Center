@@ -12,6 +12,8 @@ ApplicationWindow {
     color: "#101d2e"
     property int page: 0
     property bool expanded: false
+    property bool showMetrics: true
+    property string exportView: "csv"
     readonly property var pages: ["Роутеры","Отчёты","Фильтры","Журнал","Сбор данных","Соединения","Анализ и TCP","TOP трафика",
         "Виджеты рабочего стола","Проблемы","Обновления","Настройки","Справка"]
     readonly property var dataState: core.state || ({})
@@ -55,7 +57,17 @@ ApplicationWindow {
     CompactIsland {id:compact; main:root}
     function pathPart(p){return p ? p.split(/[\\/]/).pop() : ""}
 
-    component Txt: Text { Accessible.role: Accessible.StaticText; Accessible.name: text; color:"#e9f2f7";font.family:"Segoe UI";font.pixelSize:14;wrapMode:Text.Wrap }
+    component Txt: Text { Accessible.role: Accessible.StaticText; Accessible.name: text; textFormat:Text.PlainText; color:"#e9f2f7";font.family:"Segoe UI";font.pixelSize:14;wrapMode:Text.Wrap }
+    function showPanel(kind) {
+        const layout=desktop.layout
+        const placement=(layout.panels||{})[kind]
+        if (placement==="Hidden") return false
+        return placement!=="Widget" || !(layout.cards||[]).some(c=>c.kind===kind && c.column+2*c.columns<=desktop.columns && c.row+2*c.rows<=desktop.rows)
+    }
+    function saveCopy(view) {
+        exportView=view
+        saveCsv.open()
+    }
     component Action: Button {
         id: act; focusPolicy: Qt.StrongFocus
         background: Rectangle {radius:9;color:act.down?"#355f67":act.hovered?"#2c5160":"#223d4d";border.width:1;border.color:act.visualFocus?"#9df6d7":"#466477"}
@@ -92,9 +104,9 @@ ApplicationWindow {
         Txt {text:"◉";color:root.theme.accent||"#9ce8cc";font.pixelSize:22}
         Txt {text:"Observer";font.pixelSize:22;font.weight:Font.DemiBold}
     }
-    Txt {anchors.right:parent.right;anchors.rightMargin:root.pad;y:23;text:core.online?"Ядро 2.7.3":"Подключение…";color:core.online?"#afdecf":"#efbf84"}
+    Txt {anchors.right:parent.right;anchors.rightMargin:root.pad;y:23;visible:!root.exporting;text:core.online?"Ядро 2.7.3":"Подключение…";color:core.online?"#afdecf":"#efbf84"}
     ColumnLayout {
-        anchors.fill:parent;anchors.margins:root.pad;anchors.topMargin:73;anchors.bottomMargin:81;spacing:10
+        anchors.fill:parent;anchors.margins:root.pad;anchors.topMargin:island.height+32;anchors.bottomMargin:81;spacing:10
         RowLayout {Layout.fillWidth:true
             Txt {text:root.pages[root.page];font.pixelSize:root.width<850?24:34;font.weight:Font.DemiBold;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight}
             Action {text:"В островок";onClicked:{compact.openIsland();root.hide()}}
@@ -116,15 +128,38 @@ ApplicationWindow {
                 ColumnLayout {
                     RowLayout {Layout.fillWidth:true
                         Txt {text:"Последний сбор NAT";font.pixelSize:19;font.weight:Font.DemiBold;Layout.fillWidth:true}
+                        Action {text:root.showMetrics?"Свернуть сводку":"Показать сводку";onClicked:root.showMetrics=!root.showMetrics}
                         Action {text:"Сбор данных";onClicked:root.navigate(4)}
                     }
-                    Txt {text:root.routerLabel;color:"#9ddcc9"}
+                    MetricStrip {
+                        Layout.fillWidth:true
+                        visible:root.showMetrics && (root.rows.length>0 || !!root.dataState.analysis) && implicitHeight>0 && parent.height>205
+                        accent:root.theme.accent||"#9fe7d2"
+                        items:[
+                            {label:"Роутеры",value:root.rows.length,visible:root.showPanel("Routers")},
+                            {label:"Отобрано NAT",value:root.dataState.selectedCount,visible:root.showPanel("Connections")},
+                            {label:"TCP открыты",value:(root.dataState.analysis||{}).openTcp,visible:root.showPanel("Tcp")},
+                            {label:"Проблемы",value:root.rows.filter(r=>r.status!=="COMPLETE").length,
+                                warning:root.rows.some(r=>r.status!=="COMPLETE"),visible:root.showPanel("Issues")}
+                        ]
+                    }
+                    Txt {visible:!root.rows.length;text:"Задайте адреса в разделе «Сбор данных» или откройте CSV в «Отчётах».";color:"#b9dbe2";Layout.fillWidth:true}
                     ListView {Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:root.rows
+                        ScrollBar.vertical:ScrollBar {}
+                        header:RowLayout {
+                            width:ListView.view.width;height:32;visible:root.rows.length>0
+                            Txt {text:"Роутер";Layout.fillWidth:true;color:"#b4cad8";font.pixelSize:12}
+                            Txt {text:"Снимки";Layout.preferredWidth:80;color:"#b4cad8";font.pixelSize:12}
+                            Txt {text:"Отобрано";Layout.preferredWidth:80;color:"#b4cad8";font.pixelSize:12}
+                            Txt {text:"Статус · Всего";Layout.preferredWidth:165;color:"#b4cad8";font.pixelSize:12}
+                        }
                         delegate:Item {required property var modelData;width:ListView.view.width;height:46
                             RowLayout {anchors.fill:parent;spacing:12
                                 Rectangle {width:8;height:8;radius:4;color:modelData.status==="COMPLETE"?"#8ce4c4":"#efbb81"}
-                                Txt {text:modelData.name;Layout.fillWidth:true}
-                                Txt {text:modelData.status+"   ·   "+modelData.observations; color:"#c3d7de"}
+                                Txt {text:modelData.name;Layout.fillWidth:true;elide:Text.ElideRight;maximumLineCount:1}
+                                Txt {text:modelData.samples||"—";Layout.preferredWidth:73}
+                                Txt {text:modelData.selected||"—";Layout.preferredWidth:73}
+                                Txt {text:modelData.status+"   ·   "+modelData.observations; Layout.preferredWidth:165;color:"#c3d7de";elide:Text.ElideRight;maximumLineCount:2}
                             }
                         }
                     }
@@ -136,7 +171,7 @@ ApplicationWindow {
                     Flow {Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
                         Action {text:"Выбрать CSV";enabled:core.online&&!root.busy;onClicked:openCsv.open()}
                         Action {text:"Импорт потоков";enabled:core.online&&!root.busy;onClicked:importFlow.open()}
-                        Action {text:"Сохранить CSV";enabled:core.online&&!root.busy&&!!root.dataState.source;onClicked:saveCsv.open()}
+                        Action {text:"Сохранить CSV";enabled:core.online&&!root.busy&&!!root.dataState.source;onClicked:root.saveCopy("csv")}
                         Action {text:"Экспорт CSV и XLSX";enabled:core.online&&!root.busy&&!!root.dataState.source;onClicked:core.command("export.analysis",{})}
                     }
                     Txt {visible:!!root.op.command && root.op.command.indexOf("export.")===0;text:root.op.state==="running"?"Выполняется: "+root.op.stage:
@@ -145,6 +180,8 @@ ApplicationWindow {
                     Txt {visible:!!root.result.path;text:"Сохранено CSV: "+(root.result.csvFiles||0)+" · "+root.pathPart(root.result.path);Layout.fillWidth:true}
                     Flow {Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
                         Action {visible:!!root.result.path;text:"Показать в папке";enabled:core.online;onClicked:core.command("result.reveal",{})}
+                        Action {text:"Папка отчётов";enabled:core.online;onClicked:core.command("reports.folder",{})}
+                        Action {text:"Открыть таблицу";enabled:!!root.dataState.source;onClicked:root.navigate(5)}
                         Action {visible:root.busy;text:"Отменить";onClicked:core.command("operation.cancel",{operationId:root.op.id})}
                     }
                     Item {Layout.fillHeight:true}
@@ -168,7 +205,12 @@ ApplicationWindow {
                     Item {Layout.fillHeight:true}
                 }
                 ColumnLayout {
-                    Txt {text:"Журнал сессии";font.pixelSize:19;font.weight:Font.DemiBold}
+                    RowLayout {
+                        Layout.fillWidth:true
+                        Txt {text:"Журнал сессии";font.pixelSize:19;font.weight:Font.DemiBold;Layout.fillWidth:true}
+                        Action {text:"Копировать всё";enabled:!!(root.dataState.journal||[]).length;onClicked:core.copyJournal()}
+                        Action {text:"Очистить";enabled:core.online;onClicked:core.command("journal.clear",{})}
+                    }
                     Txt {visible:!(root.dataState.journal||[]).length;text:"Действий пока нет";color:"#aec8d5"}
                     ListView {Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:root.dataState.journal||[]
                         delegate:Txt {required property string modelData;width:ListView.view.width;text:modelData;topPadding:5;bottomPadding:5}
@@ -177,13 +219,7 @@ ApplicationWindow {
                 CollectionPage {id:collection}
                 ReportTable {view:"csv";label:"Соединения"}
                 AnalysisPage {}
-                ColumnLayout {
-                    RowLayout {
-                        Action {text:"Выбрать TOP CSV";enabled:core.online&&!root.busy;onClicked:openTraffic.open()}
-                        Action {text:"Собрать трафик";onClicked:root.navigate(4)}
-                    }
-                    ReportTable {Layout.fillWidth:true;Layout.fillHeight:true;view:"traffic";label:"TOP трафика"}
-                }
+                TrafficPage {main:root; onSelectFile:openTraffic.open();onSaveFile:root.saveCopy("traffic")}
                 WidgetPage {desk:desktop}
                 ColumnLayout {
                     Txt {text:"Неполный сбор и ошибки";font.pixelSize:19;font.weight:Font.DemiBold}
@@ -226,7 +262,7 @@ ApplicationWindow {
     }
     GlassPane {
         id:island;z:3;anchors.horizontalCenter:parent.horizontalCenter;y:12;radius:18;tint:"#fb142837"
-        width:root.expanded?Math.min(420,root.width*.62):Math.min(257,root.width*.37)
+        width:root.expanded?Math.min(420,root.width-300):Math.min(257,root.width*.37)
         height:root.expanded?100:39
         Behavior on height {NumberAnimation{duration:130}}
         Behavior on width {NumberAnimation{duration:130}}
@@ -241,13 +277,15 @@ ApplicationWindow {
             Accessible.role:Accessible.StaticText;Accessible.name:text;Accessible.ignored:!visible
         }
     }
-    Rectangle {anchors.left:island.right;anchors.leftMargin:5;y:18;visible:root.exporting;width:badge.implicitWidth+12;height:24;radius:12;color:"#283b55"
-        Txt {id:badge;anchors.centerIn:parent;text:(root.op.stage||"Экспорт")+(root.op.total?" "+root.op.done+"/"+root.op.total:"");color:"#bfe2ff";font.pixelSize:12}
+    Rectangle {anchors.left:island.right;anchors.leftMargin:5;y:16;visible:root.exporting;width:Math.min(badge.implicitWidth+20,(root.width-island.width)/2-12);height:32;radius:16;color:"#283b55"
+        Txt {id:badge;anchors.centerIn:parent;width:parent.width-12;maximumLineCount:1;elide:Text.ElideMiddle;horizontalAlignment:Text.AlignHCenter
+            text:(root.op.stage||"Экспорт")+(root.op.total?" "+root.op.done+"/"+root.op.total:"…");color:"#bfe2ff";font.pixelSize:12}
     }
     FileDialog {id:openTraffic;nameFilters:["CSV (*.csv)"];onAccepted:core.command("traffic.open",{path:core.filePath(selectedFile)})}
     FileDialog {id:importFlow;nameFilters:["CSV (*.csv)"];onAccepted:core.command("flow.import",{path:core.filePath(selectedFile)})}
     FileDialog {id:openCsv;nameFilters:["CSV (*.csv)"];onAccepted:core.command("reports.select",{path:core.filePath(selectedFile)})}
-    FileDialog {id:saveCsv;fileMode:FileDialog.SaveFile;nameFilters:["CSV (*.csv)"];defaultSuffix:"csv";onAccepted:core.command("export.csv",{path:core.filePath(selectedFile)})}
+    FileDialog {id:saveCsv;fileMode:FileDialog.SaveFile;nameFilters:["CSV (*.csv)"];defaultSuffix:"csv"
+        onAccepted:{core.command("export.csv",{path:core.filePath(selectedFile),view:root.exportView});root.navigate(1)}}
     Shortcut {sequence:"Esc";onActivated:root.expanded=false}
     Shortcut {sequence:"F1";onActivated:root.navigate(12)}
     onClosing:event=>{

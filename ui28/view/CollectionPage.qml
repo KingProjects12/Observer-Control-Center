@@ -22,7 +22,7 @@ ScrollView {
     ColumnLayout {
         width:root.availableWidth;spacing:9
         Label {text:"Подключение к роутерам";font.pixelSize:19;font.bold:true}
-        Label {text:"IP-адреса или имена роутеров";wrapMode:Text.Wrap}
+        Label {text:"IPv4 или IPv4:порт";wrapMode:Text.Wrap}
         TextArea {id:addresses; Layout.fillWidth:true;placeholderText:"По одному адресу на строку";Accessible.name:"Адреса роутеров";selectByMouse:true}
         RowLayout {Layout.fillWidth:true
             TextField{id:login;Layout.fillWidth:true;placeholderText:"Логин";Accessible.name:placeholderText}
@@ -50,7 +50,7 @@ ScrollView {
             Button {text:"Открыть результат";enabled:core.online && !!core.state.reportFile;onClicked:core.command("report.reveal",{})}
             Button {text:"Остановить";enabled:root.activity.state==="running";onClicked:core.command("operation.cancel",{operationId:root.activity.id})}
         }
-        Label {text:(root.activity.stage || root.activity.state || "")+" "+(root.activity.error || "");Layout.fillWidth:true;wrapMode:Text.Wrap}
+        Label {text:core.state.checkResult||"";visible:!!text;Layout.fillWidth:true;wrapMode:Text.Wrap}
     }
     Dialog {
         id:confirmHttp;anchors.centerIn:Overlay.overlay;modal:true;title:"Подключение по HTTP"

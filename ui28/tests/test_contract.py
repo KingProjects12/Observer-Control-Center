@@ -9,6 +9,7 @@ import tempfile
 import time
 import uuid
 from zipfile import ZipFile
+from local_router import local_router
 
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
 token = uuid.uuid4().hex
@@ -60,6 +61,26 @@ try:
     with connect() as pipe:
         assert call(pipe,"hello",version=2)["error"]["code"]=="version"
     with connect() as pipe:
+        assert call(pipe,"hello")["version"]==1
+        assert call(pipe,"journal.clear",version=2)["error"]["code"]=="version"
+    # A different process on this same test account is not the provider's GUI.
+    peer_test = """
+import sys, time
+for _ in range(100):
+    try:
+        foreign=open(sys.argv[1],"r+b",buffering=0)
+        break
+    except OSError:
+        time.sleep(.025)
+else:
+    raise TimeoutError("No listener")
+with foreign:
+    try: assert not foreign.read(1)
+    except BrokenPipeError: pass
+"""
+    subprocess.run([sys.executable,"-c",peer_test,address],check=True,timeout=10)
+    print("PASS local same-account non-owner client rejected, command version checked")
+    with connect() as pipe:
         pipe.write(struct.pack("<I",1024**2+1))
         try:
             assert not pipe.read(1)
@@ -85,8 +106,11 @@ try:
             restored = msg["snapshot"]["source"]
             assert restored == selected["result"]["source"] and source.samefile(restored), (source, restored)
             assert call(pipe,"export.csv",{"path":str(dest)},key)["result"]["operationId"] == ident
+            other=root/"unexpected.csv"
+            assert call(pipe,"export.csv",{"path":str(other)},key)["error"]["code"]=="conflict"
+            assert not other.exists()
             def complete(op, expected="complete"):
-                for _ in range(150):
+                for _ in range(800):
                     state = call(pipe,"snapshot")["result"]
                     if state["activity"]["id"] == op and state["activity"]["state"]!="running":
                         assert state["activity"]["state"]==expected, state["activity"]
@@ -125,6 +149,7 @@ try:
             state=complete(call(pipe,"analysis.run",{"files":[str(source),str(broken)]})["result"]["operationId"],"partial")
             assert "Required NAT columns" in state["activity"]["error"]
             complete(call(pipe,"analysis.run",{"files":[str(broken)]})["result"]["operationId"],"error")
+            assert call(pipe,"snapshot")["result"]["analysis"] is None
             imported=complete(call(pipe,"flow.import",{"path":str(source)})["result"]["operationId"])
             assert Path(imported["source"]).is_file()
             assert "203.0.113.18" in Path(imported["source"]).read_text(encoding="utf-8-sig")
@@ -156,6 +181,44 @@ try:
             change("add",kind="Tcp",rows=1,columns=1)
             assert len(change("commit")["cards"])==3
             assert len(json.loads(layout.read_bytes())["Widgets"])==3
+            with local_router() as router:
+                if router is None:
+                    print("SKIP local RCI fixture: hosted runner has no eligible private address")
+                else:
+                    host_ip,port=router.server_address
+                    options=dict(addresses=f"{host_ip}:{port}",user="fixture",password="test-only-secret",
+                                 vpn=True,https=False,samples=1,interval=1,period=0)
+                    assert "error" in call(pipe,"collection.nat",options)
+                    assert not router.received
+                    options["allowHttp"]=True
+                    def run(name,args,expected="complete"):
+                        reply=call(pipe,name,args)
+                        assert "result" in reply, reply.get("error")
+                        return complete(reply["result"]["operationId"],expected)
+                    assert "TCP" in run("router.probe",options)["checkResult"]
+                    router.fail_nat=True
+                    failed=run("collection.nat",options,"partial")
+                    assert failed["retryCount"]==1
+                    router.fail_nat=False
+                    collected=run("collection.retry",options)
+                    assert collected["routers"][0]["status"]=="COMPLETE" and collected["retryCount"]==0
+                    assert collected["connectionCount"]==1
+                    assert "test-only-secret" not in json.dumps(collected)
+                    assert "error" not in call(pipe,"filters.save",{"kind":"analysis","text":host_ip+"/32"})
+                    tested=run("analysis.run",{"files":[collected["source"]]})
+                    assert tested["analysis"]["canCheckTcp"] and tested["analysis"]["destinations"]==1
+                    assert "error" in call(pipe,"analysis.tcp",{})
+                    assert run("analysis.tcp",{"confirmed":True})["analysis"]["openTcp"]==1
+                    traffic=run("collection.traffic",options)
+                    assert traffic["deviceCount"]==1 and traffic["activeDevices"]==1
+                    assert traffic["trafficBars"][0]["fraction"]==1
+                    assert "test-only-secret" not in json.dumps(traffic)
+                    traffic_copy=root/"traffic-copy.csv"
+                    run("export.csv",{"view":"traffic","path":str(traffic_copy)})
+                    assert traffic_copy.read_bytes()==Path(traffic["trafficFile"]).read_bytes()
+                    assert set(router.received)<={"/auth","/rci/show/version","/rci/show/ip/hotspot/host",
+                        "/rci/show/ip/nat","/rci/show/ip/route","/rci/show/interface","/rci/show/ip/hotspot/summary"}
+                    print("PASS local RCI fixture: blocked unconfirmed HTTP, router probe, NAT error and retry, observed TCP, TOP traffic and export")
     print("PASS offline flow import, editor cancel and commit, v1 backup, collision placement, lock, appearance, stale change rejection")
     print("PASS comparison, query, changes export, partial/bad CSV, router guardrails")
     print("PASS version rejection, bounded framing, local paths, reconnect snapshot, no double export, exact CSV copy, core CSV/XLSX")

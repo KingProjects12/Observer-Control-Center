@@ -50,7 +50,7 @@ ColumnLayout {
                     Repeater {model:record.modelData
                         Rectangle { required property var modelData; width:Math.max(145,body.width/Math.max(1,root.headings.length));height:33
                             color:record.index===0?"#284656":record.index%2===0?"#182d3d":"#152937"
-                            Label {anchors.fill:parent;leftPadding:6;rightPadding:4;text:modelData;elide:Text.ElideRight;verticalAlignment:Text.AlignVCenter;color:"#edf3f7"
+                            Label {anchors.fill:parent;leftPadding:6;rightPadding:4;text:modelData;textFormat:Text.PlainText;elide:Text.ElideRight;verticalAlignment:Text.AlignVCenter;color:"#edf3f7"
                                 ToolTip.visible:cellHover.hovered && truncated; ToolTip.text:text
                                 HoverHandler {id:cellHover}
                             }
