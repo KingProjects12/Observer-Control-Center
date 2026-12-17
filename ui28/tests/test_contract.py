@@ -66,12 +66,15 @@ try:
             hello = call(pipe,"hello")
             assert hello["version"] == 1 and "export.analysis" in hello["capabilities"]
             assert "error" in call(pipe,"reports.select",{"path":"\\\\network\\share\\input.csv"})
-            assert "error" not in call(pipe,"reports.select",{"path":str(source)})
+            selected = call(pipe, "reports.select", {"path": str(source)})
+            assert "error" not in selected, selected
+            assert source.samefile(selected["result"]["source"]), selected["result"]["source"]
             dest = root/"copy.csv"
             ident = call(pipe,"export.csv",{"path":str(dest)},key)["result"]["operationId"]
         with connect() as pipe:
             msg = call(pipe,"hello")
-            assert msg["snapshot"]["source"] == str(source)
+            restored = msg["snapshot"]["source"]
+            assert restored == selected["result"]["source"] and source.samefile(restored), (source, restored)
             assert call(pipe,"export.csv",{"path":str(dest)},key)["result"]["operationId"] == ident
             def complete(op):
                 for _ in range(150):

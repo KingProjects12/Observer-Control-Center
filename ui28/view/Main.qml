@@ -28,7 +28,7 @@ ApplicationWindow {
     function navigate(i){page=i;expanded=false}
     function pathPart(p){return p ? p.split(/[\\/]/).pop() : ""}
 
-    component Txt: Text { color:"#e9f2f7";font.family:"Segoe UI";font.pixelSize:14;wrapMode:Text.Wrap }
+    component Txt: Text { Accessible.role: Accessible.StaticText; Accessible.name: text; color:"#e9f2f7";font.family:"Segoe UI";font.pixelSize:14;wrapMode:Text.Wrap }
     component Action: Button {
         id: act; focusPolicy: Qt.StrongFocus
         background: Rectangle {radius:9;color:act.down?"#355f67":act.hovered?"#2c5160":"#223d4d";border.width:1;border.color:act.visualFocus?"#9df6d7":"#466477"}
@@ -159,7 +159,7 @@ ApplicationWindow {
         Action {id:islandAction;anchors.horizontalCenter:parent.horizontalCenter;y:1;width:parent.width-2;height:36
             text:"◉   "+root.routerLabel+(root.expanded?"   −":"   +")
             Accessible.name:"Состояние сети"; Accessible.description:root.expanded?"Развёрнуто":"Свёрнуто"
-            checkable:true;checked:root.expanded;onClicked:root.expanded=!root.expanded
+            onClicked:root.expanded=!root.expanded
             background:Rectangle{radius:18;color:"transparent";border.color:islandAction.visualFocus?"#a2f6d6":"transparent"}
         }
         Txt {id:islandDetails;objectName:"IslandDetails";visible:root.expanded;x:14;y:44;width:parent.width-28;height:51

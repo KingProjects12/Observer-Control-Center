@@ -27,12 +27,14 @@ int main(int argc, char **argv)
     int i = args.indexOf("--snapshot-dir");
     if (i >= 0 && i + 1 < args.size()) {
         const QDir output(args.at(i + 1));
-        auto capture = [window, output] {
-            QTimer::singleShot(450, window, [window, output] {
+        auto *timer = new QTimer(window);
+        timer->setSingleShot(true);
+        timer->setInterval(220);
+        QObject::connect(timer, &QTimer::timeout, window, [window, output] {
                 const QString name = QString("screen-%1-%2.png").arg(window->property("page").toInt()).arg(window->property("expanded").toBool() ? "open" : "closed");
                 window->grabWindow().save(output.filePath(name));
-            });
-        };
+        });
+        auto capture = [timer] { timer->start(); };
         QObject::connect(window, &QWindow::windowTitleChanged, window, [capture] { capture(); });
         QObject::connect(&bridge, &Bridge::changed, window, [capture] { capture(); });
         capture();

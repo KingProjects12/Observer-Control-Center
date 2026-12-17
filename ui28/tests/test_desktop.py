@@ -88,7 +88,13 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
         return UIAWrapper(UIAElementInfo(obj)) if obj else None
     def press(name):
         control=wait(lambda:element(name),name,12)
-        control.iface_invoke.Invoke()
+        from pywinauto.uia_defines import NoPatternInterfaceError
+        try:
+            action = control.iface_invoke
+        except NoPatternInterfaceError:
+            control.iface_toggle.Toggle()
+        else:
+            action.Invoke()
     def frame(page, mode):
         path=output/f"screen-{page}-{mode}.png"
         wait(lambda:path.exists() and path.stat().st_size>12000,"window capture "+path.name,15)
