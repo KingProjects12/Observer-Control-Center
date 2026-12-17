@@ -21,6 +21,7 @@ Window {
     x:work.x+Math.max(0,Math.min((work.width-405)/2,work.width-width))
     y:work.y+8
     function syncExport() {
+        if (main.shuttingDown) return
         if (main.exporting && main.visible && !visible) openIsland(true)
         else if (!main.exporting && temporary) {temporary=false;hide()}
     }
@@ -30,7 +31,12 @@ Window {
         details=false
         core.showPassive(win)
     }
-    onClosing:e=>{e.accepted=false;main.restore(main.page)}
+    onClosing:e=>{
+        if (!main.shuttingDown) {
+            e.accepted=false
+            main.restore(main.page)
+        }
+    }
     GlassPane {
         width:405
         height:win.height
@@ -63,6 +69,9 @@ Window {
         }
         Label {
             visible:win.details
+            Accessible.role:Accessible.StaticText
+            Accessible.name:text
+            textFormat:Text.PlainText
             x:18;y:61;width:win.main.busy?258:370;height:58
             text:win.showRouters?win.main.details:win.main.operationName
             wrapMode:Text.Wrap
@@ -86,6 +95,7 @@ Window {
             text:win.main.exportText
             Accessible.name:qsTr("Статус экспорта")
             Accessible.description:text
+            Accessible.role:Accessible.StaticText
             textFormat:Text.PlainText
             maximumLineCount:2
             elide:Text.ElideRight

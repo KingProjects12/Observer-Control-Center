@@ -12,6 +12,7 @@ ApplicationWindow {
     color: "#101d2e"
     property int page: 0
     property bool expanded: false
+    property bool shuttingDown: false
     property bool showMetrics: true
     property string exportView: "csv"
     readonly property var pages: [qsTr("Роутеры"),qsTr("Отчёты"),qsTr("Фильтры"),qsTr("Журнал"),qsTr("Сбор данных"),qsTr("Соединения"),qsTr("Анализ и TCP"),qsTr("TOP трафика"),
@@ -324,7 +325,14 @@ ApplicationWindow {
     onClosing:event=>{
         if (root.busy && core.online) {event.accepted=false;closePrompt.open()}
         else if (desktop.layout.editing && core.online) {event.accepted=false;layoutPrompt.open()}
-        else Qt.quit()
+        else {
+            // Only the main window owns shutdown. A tool window must never restore it on exit.
+            shuttingDown=true
+            compact.temporary=false
+            compact.hide()
+            event.accepted=true
+            Qt.exit(0)
+        }
     }
     Dialog {id:layoutPrompt;anchors.centerIn:parent;title:qsTr("Редактор раскладки");modal:true;standardButtons:Dialog.Ok
         implicitWidth:Math.min(root.width-40,475)

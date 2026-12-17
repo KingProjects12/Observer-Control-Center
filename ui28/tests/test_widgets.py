@@ -66,37 +66,52 @@ def position():
     entry=current()
     return entry["Column"],entry["Row"]
 
-def point_on_card(x,y):
-    # A runner console or the Windows first-use screen can cover a passive desktop widget.
-    # Activate only our card and never send a click to an unrelated window.
-    def hit():
-        return ui.from_point(x,y).handle==card.handle
-    if not hit():
-        user.SetWindowPos(card.handle,0,0,0,0,0,0x13)
-        wait(hit,"widget unobstructed at the pointer",5)
-    return x,y
+def pointer(x,y):
+    # Never click a system or third-party window. A separate ARM run also covers
+    # Qt's own native message processing when the OOBE surface owns the pointer.
+    hit=ui.from_point(x,y).handle==card.handle
+    if not hit and "--125" not in sys.argv:
+        raise AssertionError("Desktop pointer does not hit the widget")
+    return hit
+
+def send(hwnd,msg,buttons,x,y):
+    from ctypes import wintypes
+    point=wintypes.POINT(x,y)
+    assert user.ScreenToClient(hwnd,ctypes.byref(point))
+    user.SendMessageW(hwnd,msg,buttons,((point.y&65535)<<16)|(point.x&65535))
 
 def drag(dx,dy,steps,cancel=False):
     rect=card.rectangle()
     x,y=rect.left+round(cell*.3),rect.top+round(cell*.3)
-    mouse.press(coords=point_on_card(x,y))
+    direct=pointer(x,y)
+    print("Moving via", "desktop mouse" if direct else "Observer HWND messages (desktop obscured)",flush=True)
+    if direct: mouse.press(coords=(x,y))
+    else: send(card.handle,0x201,1,x,y)
     try:
         for i in range(1,steps+1):
-            mouse.move(coords=(x+round(dx*cell*i/steps),y+round(dy*cell*i/steps)))
+            coords=(x+round(dx*cell*i/steps),y+round(dy*cell*i/steps))
+            if direct: mouse.move(coords=coords)
+            else: send(card.handle,0x200,1,*coords)
             time.sleep(.035)
         grid=wait(lambda:window("Observer · Сетка"),"grid visible during drag")
         time.sleep(.23)
         if steps==12:
-            ImageGrab.grab().save(output/"desktop-drag.png")
+            if direct: ImageGrab.grab().save(output/"desktop-drag.png")
             hwnd=card.handle
             while hwnd and hwnd!=grid.handle:
                 hwnd=user.GetWindow(hwnd,2)
             assert hwnd==grid.handle,"grid above card"
         if cancel:
-            keyboard.send_keys("{ESC}")
+            if direct and user.GetForegroundWindow()==card.handle:
+                keyboard.send_keys("{ESC}")
+            else:
+                user.PostMessageW(card.handle,0x100,0x1b,0x10001)
+                user.PostMessageW(card.handle,0x101,0x1b,0xc0010001)
             wait(lambda:not window("Observer · Сетка"),"Escape closes guide before releasing mouse")
     finally:
-        mouse.release(coords=(x+round(dx*cell),y+round(dy*cell)))
+        coords=x+round(dx*cell),y+round(dy*cell)
+        if direct: mouse.release(coords=coords)
+        else: send(card.handle,0x202,0,*coords)
     wait(lambda:not window("Observer · Сетка"),"grid dismissed")
     time.sleep(.4)
 
@@ -108,16 +123,25 @@ def menu_item(label):
 
 def choose(parent,option):
     r=card.rectangle()
-    mouse.click(button="right",coords=point_on_card(r.left+22,r.top+23))
+    x,y=r.left+22,r.top+23
+    direct=pointer(x,y)
+    if direct: mouse.click(button="right",coords=(x,y))
+    else:
+        send(card.handle,0x204,2,x,y)
+        send(card.handle,0x205,0,x,y)
     item=wait(lambda:menu_item(parent),"context menu "+parent)
     center=item.rectangle().mid_point()
-    mouse.move(coords=(center.x,center.y))
+    if direct: mouse.move(coords=(center.x,center.y))
+    else: send(item.top_level_parent().handle,0x200,0,center.x,center.y)
     time.sleep(.8)
     child=wait(lambda:menu_item(option),"widget submenu "+option)
-    if parent=="Непрозрачность":
+    if direct and parent=="Непрозрачность":
         ImageGrab.grab().save(output/"desktop-menu.png")
     point=child.rectangle().mid_point()
-    mouse.click(coords=(point.x,point.y))
+    if direct:
+        assert ui.from_point(point.x,point.y).process_id()==main.process_id()
+        mouse.click(coords=(point.x,point.y))
+    else: child.iface_invoke.Invoke()
 
 proc,main,card=start()
 try:
@@ -160,7 +184,7 @@ try:
     before_bytes=layout.read_bytes()
     print("Saved before restart",position(),before,flush=True)
 except Exception:
-    ImageGrab.grab().save(output/"desktop-failure.png")
+    if "--125" not in sys.argv: ImageGrab.grab().save(output/"desktop-failure.png")
     raise
 finally:
     main.close()

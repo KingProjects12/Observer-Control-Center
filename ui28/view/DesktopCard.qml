@@ -45,8 +45,12 @@ Window {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         preventStealing: true
         cursorShape: win.card.locked ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        Keys.onEscapePressed:event=>{
+            if (win.desk.active===win) { win.desk.end(false); event.accepted=true }
+        }
         onPressed: e => {
             if (e.button!==Qt.LeftButton || menu.visible || alpha.visible || sizeMenu.visible) return
+            forceActiveFocus(Qt.MouseFocusReason)
             win.desk.begin(win, mapToGlobal(e.x,e.y))
         }
         onPositionChanged: e => {

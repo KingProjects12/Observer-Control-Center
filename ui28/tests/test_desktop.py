@@ -41,7 +41,7 @@ output = Path("glass-evidence").resolve()
 output.mkdir(exist_ok=True)
 user = c.windll.user32
 k = c.windll.kernel32
-with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
+with tempfile.TemporaryDirectory(prefix="Glass-accept-",ignore_cleanup_errors=True) as temp:
     folder = Path(temp)
     exe = folder / source.name
     shutil.copyfile(source, exe)
@@ -79,10 +79,10 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
             wait(remove_exited_copy,"release failed-launch image",30)
         raise
     uia=IUIA().iuia
-    def element(name):
+    def element(name,window=None):
         from pywinauto.controls.uiawrapper import UIAWrapper
         from pywinauto.uia_element_info import UIAElementInfo
-        root=uia.ElementFromHandle(main.handle)
+        root=uia.ElementFromHandle((window or main).handle)
         obj=root.FindFirst(4,uia.CreatePropertyCondition(30005,name))
         return UIAWrapper(UIAElementInfo(obj)) if obj else None
     def press(name):
@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
         from win32com.client import Dispatch
         from pywintypes import com_error
         observed=set()
-        def selected():
+        def selected(files=files):
             for shell in Dispatch("Shell.Application").Windows():
                 try:
                     doc=shell.Document
@@ -176,9 +176,20 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
                 except (AttributeError,TypeError,com_error,OSError): pass
         wait(selected,"Explorer selected the exported workbook",30).Quit()
         frame(1,"closed")
+        print("PASS desktop navigation, router state, core XLSX and Explorer",flush=True)
+        if "--125" not in sys.argv:
+            from export_ui import exercise_exports
+            exercise_exports(ui,main,fixture,output,wait,press,element,selected)
     finally:
-        user.PostMessageW(main.handle,0x10,0,0)
-        proc.wait(timeout=30)
+        if proc.poll() is None:
+            print("Closing application",main.window_text(),flush=True)
+            assert user.PostMessageW(main.handle,0x10,0,0)
+            try:
+                proc.wait(timeout=18)
+            except subprocess.TimeoutExpired:
+                print("Remaining application windows",[(w.class_name(),w.window_text()[:70]) for w in ui.windows(process=main.process_id())],flush=True)
+                if (output/"lifetime.txt").exists(): print((output/"lifetime.txt").read_text(),flush=True)
+                raise
     assert proc.returncode==0 and list(folder.iterdir())==[exe]
     # ARM emulation can keep the image mapped briefly after exit.
     wait(remove_exited_copy,"release portable image after orderly exit",30)
