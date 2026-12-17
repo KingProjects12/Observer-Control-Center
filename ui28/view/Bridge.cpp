@@ -5,6 +5,8 @@
 #include <QJsonDocument>
 #include <QUuid>
 #include <QtEndian>
+#include <QGuiApplication>
+#include <QScreen>
 #include <windows.h>
 
 static constexpr quint32 limit=1024*1024;
@@ -102,9 +104,35 @@ void Bridge::accept(const QJsonObject &frame)
             ready=true;issue.clear();apply(frame.value("snapshot").toObject());
         }else{
             auto result=frame.value("result").toObject();
+            if (cmd=="widgets.target") { emit placementTarget(result.toVariantMap()); return; }
             if (cmd=="table.page") { emit tablePage(result.toVariantMap()); return; }
             issue.clear();if(result.contains("sequence"))apply(result);
         }
     }
     emit changed();
+}
+
+QRect Bridge::workArea(QWindow *window) const
+{
+    auto *screen = window ? window->screen() : QGuiApplication::primaryScreen();
+    return screen ? screen->availableGeometry() : QRect();
+}
+
+void Bridge::showPassive(QWindow *window) const
+{
+    if (!window || window->isVisible()) return;
+    auto hwnd = reinterpret_cast<HWND>(window->winId());
+    auto style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE);
+    window->show();
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    if (!window->flags().testFlag(Qt::WindowDoesNotAcceptFocus))
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style);
+}
+
+void Bridge::placeUnder(QWindow *guide, QWindow *card) const
+{
+    if (!guide || !card) return;
+    SetWindowPos(reinterpret_cast<HWND>(guide->winId()), reinterpret_cast<HWND>(card->winId()),
+        0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 }

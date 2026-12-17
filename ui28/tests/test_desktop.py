@@ -162,15 +162,33 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
         press("Показать в папке")
         from win32com.client import Dispatch
         from pywintypes import com_error
+        observed=set()
         def selected():
             for shell in Dispatch("Shell.Application").Windows():
                 try:
-                    entries=shell.Document.SelectedItems
-                    if not hasattr(entries,"Count"): entries=entries()
-                    if any(Path(entries.Item(i).Path) in files for i in range(entries.Count)):
+                    doc=shell.Document
+                    folder_path=Path(doc.Folder.Self.Path)
+                    expected_files=[p for p in files if p.parent.samefile(folder_path)]
+                    if not expected_files:
+                        continue
+                    try:
+                        entries=doc.SelectedItems
+                        if not hasattr(entries,"Count"): entries=entries()
+                        paths=[Path(entries.Item(i).Path) for i in range(entries.Count)]
+                        if any(p.samefile(item) for item in paths for p in expected_files):
+                            return shell
+                        status=tuple(x.name for x in paths)
+                    except (AttributeError,TypeError,com_error,OSError) as exc:
+                        status=type(exc).__name__
+                    if status not in observed:
+                        observed.add(status)
+                        print("Explorer selection",folder_path.name,status,flush=True)
+                    rows=Desktop(backend="uia").window(handle=shell.HWND).descendants(control_type="ListItem")
+                    if any(row.is_selected() and row.window_text() in (p.name,p.stem)
+                           for row in rows for p in expected_files):
                         return shell
-                except (AttributeError,TypeError,com_error): pass
-        wait(selected,"Explorer selected the exported workbook",15).Quit()
+                except (AttributeError,TypeError,com_error,OSError): pass
+        wait(selected,"Explorer selected the exported workbook",30).Quit()
         frame(1,"closed")
     finally:
         user.PostMessageW(main.handle,0x10,0,0)

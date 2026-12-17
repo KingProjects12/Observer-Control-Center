@@ -30,6 +30,17 @@ internal sealed partial class Workspace
 
     private object StartModule(string command,JsonObject args)
     {
+        if (command == "router.health")
+        {
+            string address = ReadArg(args,"address").Trim();
+            return Start(command,(ct,progress) => {
+                ct.ThrowIfCancellationRequested();
+                var result = RouterHealthProbe.CheckAsync(address).GetAwaiter().GetResult();
+                ct.ThrowIfCancellationRequested();
+                lock(gate) Log(result);
+                return null;
+            });
+        }
         if (command == "traffic.open")
         {
             var path=LocalCsv(ReadArg(args,"path"));

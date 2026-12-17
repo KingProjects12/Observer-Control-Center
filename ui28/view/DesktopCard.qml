@@ -1,0 +1,160 @@
+import QtQuick
+import QtQuick.Window
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Window {
+    id: win
+    required property var desk
+    required property var card
+    readonly property var style: card.appearance || ({})
+    readonly property var reading: desk.reading(card.kind)
+    readonly property var theme: (core.state.themes||[]).find(t=>t.id===style.themeId) || ({})
+    readonly property color accent: style.accent || theme.accent || "#83adff"
+    readonly property color surface: style.background || theme.panel || "#131923"
+    readonly property string name: style.title || desk.names[card.kind]
+    readonly property real scaleText: (style.textScale || 100)/100
+    readonly property string family: style.fontFamily || "Segoe UI"
+    readonly property bool busy: (core.state.activity||{}).state==="running"
+    title: "Observer · "+name
+    visible: false
+    transientParent: null
+    color: "transparent"
+    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
+    width: card.columns*2*desk.step-8
+    height: card.rows*2*desk.step-8
+    Rectangle {
+        anchors.fill: parent
+        radius: win.style.cornerRadius===undefined?24:win.style.cornerRadius
+        color: Qt.rgba(win.surface.r,win.surface.g,win.surface.b,(win.style.opacity || 85)/100)
+        border.color: win.style.glow?win.accent:"#52627b"
+        border.width: win.style.glow?2:1
+        Behavior on color { enabled:win.style.animations!==false; ColorAnimation { duration:120 } }
+    }
+    MouseArea {
+        id: grab
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        preventStealing: true
+        cursorShape: win.card.locked ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+        onPressed: e => {
+            if (e.button===Qt.RightButton) {menu.popup(e.x,e.y);return}
+            win.desk.begin(win, mapToGlobal(e.x,e.y))
+        }
+        onPositionChanged: e => {
+            if ((e.buttons & Qt.LeftButton) && win.desk.active===win) win.desk.move(mapToGlobal(e.x,e.y))
+        }
+        onReleased: e => {
+            if (e.button===Qt.LeftButton && win.desk.active===win) {
+                win.desk.move(mapToGlobal(e.x,e.y))
+                win.desk.end(true)
+            }
+        }
+        onCanceled: if(win.desk.active===win) win.desk.end(false)
+    }
+    ColumnLayout {
+        anchors.fill:parent
+        anchors.margins:14
+        spacing:4
+        Label {
+            visible:win.style.showTitle!==false
+            Layout.fillWidth:true
+            text:win.name
+            font.family:win.family
+            font.pixelSize:Math.round(14*win.scaleText)
+            color:win.accent
+            elide:Text.ElideRight
+        }
+        Label {
+            Layout.fillWidth:true
+            text:win.reading[0]
+            font.family:win.family
+            font.bold:true
+            font.pixelSize:Math.round(24*win.scaleText)
+            color:"#f4f6fb"
+            elide:Text.ElideRight
+        }
+        Label {
+            Layout.fillWidth:true
+            text:win.reading[1]
+            font.family:win.family
+            font.pixelSize:Math.round(12*win.scaleText)
+            color:"#ced9ea"
+            maximumLineCount:2
+            wrapMode:Text.Wrap
+            elide:Text.ElideRight
+        }
+        ProgressBar {
+            Layout.fillWidth:true
+            visible:win.card.kind==="Collection" && win.busy
+            indeterminate:visible && !(core.state.activity||{}).total
+            from:0
+            to:(core.state.activity||{}).total || 1
+            value:(core.state.activity||{}).done || 0
+        }
+        Item { Layout.fillHeight:true }
+        RowLayout {
+            visible:win.card.columns>=2 && win.style.showControls!==false
+            Button {text:"Открыть";onClicked:win.desk.module(win.card.kind)}
+            Button {
+                visible:win.card.kind==="Collection"
+                text:"Старт"
+                enabled:core.online && !win.busy
+                onClicked:win.desk.main.startCollection()
+            }
+            Button {
+                visible:win.card.kind==="Collection"
+                text:"Стоп"
+                enabled:core.online && win.busy
+                onClicked:core.command("operation.cancel",{operationId:core.state.activity.id})
+            }
+        }
+    }
+    Menu {
+        id:menu
+        popupType:Popup.Window
+        MenuItem { text:"Настроить виджет…"; onTriggered:config.openFor(win.card) }
+        Menu {
+            id:sizeMenu
+            title:"Размер"
+            popupType:Popup.Window
+            Instantiator {
+                model:win.desk.sizes
+                delegate:MenuItem {
+                    required property var modelData
+                    text:modelData[0]+" × "+modelData[1]
+                    checkable:true
+                    checked:win.card.columns===modelData[0] && win.card.rows===modelData[1]
+                    enabled:!win.card.locked && (win.card.sizes || []).includes(text)
+                    onTriggered:win.desk.change("size",win.card,{columns:modelData[0],rows:modelData[1]})
+                }
+                onObjectAdded:(i,o)=>sizeMenu.insertItem(i,o)
+                onObjectRemoved:(i,o)=>sizeMenu.removeItem(o)
+            }
+        }
+        Menu {
+            id:alpha
+            title:"Непрозрачность"
+            popupType:Popup.Window
+            Instantiator {
+                model:[55,70,85,100]
+                delegate:MenuItem {
+                    required property int modelData
+                    text:modelData+"%"
+                    checkable:true
+                    checked:win.style.opacity===modelData
+                    onTriggered:win.desk.change("appearance",win.card,{values:{opacity:modelData}})
+                }
+                onObjectAdded:(i,o)=>alpha.insertItem(i,o)
+                onObjectRemoved:(i,o)=>alpha.removeItem(o)
+            }
+        }
+        MenuItem {text:"Изменить размещение / размер…"; onTriggered:win.desk.main.restore(8)}
+        MenuItem {text:"Закрепить / открепить"; onTriggered:win.desk.change("lock",win.card,{})}
+        MenuItem {text:"Удалить виджет"; onTriggered:win.desk.change("remove",win.card,{})}
+        MenuItem {text:"Открыть модуль"; onTriggered:win.desk.module(win.card.kind)}
+    }
+    WidgetOptions {id:config;desk:win.desk;transientParent:win}
+    Shortcut {sequence:"Esc"; context:Qt.WindowShortcut; enabled:win.desk.active===win; onActivated:win.desk.end(false)}
+    onVisibleChanged: if(!visible && desk && desk.active===win) desk.end(false)
+}

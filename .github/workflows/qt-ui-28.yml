@@ -70,6 +70,9 @@ jobs:
           architecture: 'x64'
       - run: python -m pip install pywinauto pillow
       - run: python ui28/tests/test_desktop.py portable/Observer28.exe ${{ matrix.os == 'windows-11-arm' && '--125' || '' }}
+      - name: Desktop widget drag, cancel, menus and restart
+        if: ${{ !cancelled() && hashFiles('portable/Observer28.exe') != '' }}
+        run: python ui28/tests/test_widgets.py portable/Observer28.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -9,6 +9,7 @@ ScrollView {
     property var overrides: []
     readonly property var activity:core.state.activity || ({})
     readonly property bool available:core.online && activity.state!=="running"
+    function readyForNat() { return available && !!addresses.text.trim() && (!!pass.text || overrides.length>0) }
     function launch(cmd) {
         action=cmd
         if (!https.checked && cmd!=="router.probe") confirmHttp.open()
@@ -45,6 +46,7 @@ ScrollView {
             Button {text:"Повторить проблемные";enabled:root.available && (core.state.retryCount||0)>0;onClicked:root.launch("collection.retry")}
             Button {text:"Собрать TOP трафика";enabled:root.available;onClicked:root.launch("collection.traffic")}
             Button {text:"Проверить TCP роутера";enabled:root.available;onClicked:root.launch("router.probe")}
+            Button {text:"Проверить HTTP и HTTPS";enabled:root.available;onClicked:core.command("router.health",{address:addresses.text})}
             Button {text:"Открыть результат";enabled:core.online && !!core.state.reportFile;onClicked:core.command("report.reveal",{})}
             Button {text:"Остановить";enabled:root.activity.state==="running";onClicked:core.command("operation.cancel",{operationId:root.activity.id})}
         }

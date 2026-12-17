@@ -12,7 +12,8 @@ internal sealed partial class Workspace
     internal static readonly string[] Commands = ["snapshot", "reports.refresh", "reports.select", "filters.save",
         "export.csv", "export.analysis", "result.reveal", "operation.cancel",
         "analysis.run", "analysis.compare", "analysis.tcp", "table.page", "traffic.open", "flow.import",
-        "collection.nat", "collection.retry", "collection.traffic", "router.probe", "report.reveal"];
+        "collection.nat", "collection.retry", "collection.traffic", "router.probe", "report.reveal",
+        "widgets.refresh", "widgets.target", "widgets.change", "settings.save", "updates.check", "router.health"];
     private readonly object gate = new();
     private readonly List<string> journal = [];
     private readonly Queue<Activity> history = new();
@@ -26,7 +27,13 @@ internal sealed partial class Workspace
     private long sequence;
     internal readonly Channel<bool> Changed = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode=BoundedChannelFullMode.DropOldest });
 
-    internal Workspace() { Refresh(); }
+    private readonly WidgetWorkspace desktop;
+    internal Workspace()
+    {
+        desktop = new WidgetWorkspace(Path.Combine(profile, "widgets.json"));
+        ReadPreferences();
+        Refresh();
+    }
     private void Notify() { sequence++; Changed.Writer.TryWrite(true); }
     private void Log(string text)
     {
@@ -36,7 +43,9 @@ internal sealed partial class Workspace
     internal object Snapshot()
     {
         lock (gate) return new { sequence, routers, source, filter, natFilter, readError, activity, receipt,
-            analysis=AnalysisSummary(), trafficFile, reportFile, retryCount=lastBatch?.Statuses.Count(row => row.Status != "COMPLETE") ?? 0,
+            themes, settings = new { theme=themeId, snow, language, autoCheck=stableUpdates.AutoCheck },
+            version=GitHubReleaseClient.AppVersionText, updateStatus, releaseNotes,
+            layout=desktop.Snapshot, analysis=AnalysisSummary(), trafficFile, reportFile, retryCount=lastBatch?.Statuses.Count(row => row.Status != "COMPLETE") ?? 0,
             journal=journal.ToArray(), history=history.ToArray() };
     }
     private static string Clip(string value, int length) => value.Length > length ? value[..length] : value;
@@ -74,6 +83,12 @@ internal sealed partial class Workspace
             switch(command)
             {
                 case "snapshot": return Snapshot();
+                case "widgets.target": return desktop.Target(data);
+                case "widgets.refresh": desktop.Load(data); Notify(); return new { accepted = true };
+                case "widgets.change":
+                    try { desktop.Change(data); }
+                    finally { Notify(); }
+                    return new { accepted = true };
                 case "table.page": return TablePage(data);
                 case "report.reveal":
                     if (!File.Exists(reportFile) && !Directory.Exists(reportFile)) throw new FileNotFoundException("Отчёт недоступен.");
@@ -88,6 +103,8 @@ internal sealed partial class Workspace
                     ShellResult.Show(file); return new { opened=true };
             }
             if (running != null) throw new InvalidOperationException("Дождитесь текущей операции.");
+            if (command == "settings.save") return SavePreferences(data);
+            if (command == "updates.check") return CheckReleases();
             if (command == "reports.select")
             {
                 var file = LocalCsv(ReadArg(data,"path"));
@@ -180,6 +197,8 @@ internal sealed partial class Workspace
 
 internal static class ShellResult
 {
+    [DllImport("ole32.dll")] static extern int CoInitializeEx(IntPtr reserved, uint flags);
+    [DllImport("ole32.dll")] static extern void CoUninitialize();
     [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern int SHParseDisplayName(string name,IntPtr ctx,out IntPtr item,uint attrs,out uint actual);
     [DllImport("shell32.dll",ExactSpelling=true)] static extern int SHOpenFolderAndSelectItems(IntPtr item,uint count,IntPtr children,uint flags);
     internal static void Show(string path)
@@ -189,8 +208,26 @@ internal static class ShellResult
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true});
             return;
         }
-        Marshal.ThrowExceptionForHR(SHParseDisplayName(path,IntPtr.Zero,out var item,0,out _));
-        try { Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(item,0,IntPtr.Zero,0)); }
-        finally { Marshal.FreeCoTaskMem(item); }
+        // The adapter runs on a pool thread. Shell selection needs an initialized COM apartment.
+        var result = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Marshal.ThrowExceptionForHR(CoInitializeEx(IntPtr.Zero, 2));
+                try
+                {
+                    Marshal.ThrowExceptionForHR(SHParseDisplayName(path,IntPtr.Zero,out var item,0,out _));
+                    try { Marshal.ThrowExceptionForHR(SHOpenFolderAndSelectItems(item,0,IntPtr.Zero,0)); }
+                    finally { Marshal.FreeCoTaskMem(item); }
+                }
+                finally { CoUninitialize(); }
+                result.SetResult();
+            }
+            catch (Exception ex) { result.SetException(ex); }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        result.Task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
     }
 }

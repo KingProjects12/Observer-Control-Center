@@ -12,12 +12,18 @@ ApplicationWindow {
     color: "#101d2e"
     property int page: 0
     property bool expanded: false
-    readonly property var pages: ["Роутеры","Отчёты","Фильтры","Журнал","Сбор данных","Соединения","Анализ и TCP","TOP трафика"]
+    readonly property var pages: ["Роутеры","Отчёты","Фильтры","Журнал","Сбор данных","Соединения","Анализ и TCP","TOP трафика",
+        "Виджеты рабочего стола","Проблемы","Обновления","Настройки","Справка"]
     readonly property var dataState: core.state || ({})
     readonly property var rows: dataState.routers || []
     readonly property var op: dataState.activity || ({})
     readonly property var result: dataState.receipt || ({})
+    readonly property var theme: (dataState.themes||[]).find(t=>t.id===(dataState.settings||{}).theme) || ({})
     readonly property bool busy: op.state === "running"
+    readonly property string operationName: ({"export.csv":"Копирование CSV","export.analysis":"Экспорт CSV и XLSX",
+        "analysis.run":"Анализ CSV","analysis.compare":"Сравнение периодов","analysis.tcp":"Проверка TCP",
+        "collection.nat":"Сбор NAT","collection.retry":"Повторный сбор","collection.traffic":"Сбор трафика",
+        "router.probe":"Проверка роутера","flow.import":"Импорт потоков","updates.check":"Проверка обновлений"})[op.command] || ""
     readonly property bool exporting: busy && (op.command === "export.csv" || op.command === "export.analysis")
     readonly property int pad: width<850 ? 18 : 32
     readonly property string routerLabel: rows.length ? "Роутеров в отчёте: "+rows.length : "Сбор ещё не запускался"
@@ -25,8 +31,28 @@ ApplicationWindow {
     title: "Observer 2.8 — "+pages[page]+(expanded?" · Состояние":"")
     font.family:"Segoe UI"
     palette.windowText:"#eef4f9";palette.text:"#eef4f9";palette.buttonText:"#ddecf1"
-    palette.button:"#263f50";palette.base:"#132736";palette.highlight:"#38786e";palette.highlightedText:"#ffffff"
-    function navigate(i){page=i;expanded=false}
+    palette.button:theme.field||"#263f50";palette.base:theme.bg||"#132736";palette.highlight:theme.stroke||"#38786e";palette.highlightedText:"#ffffff"
+    function navigate(i){
+        if (desktop.layout.editing && i!==8) {
+            layoutPrompt.open()
+            return
+        }
+        page=i
+        expanded=false
+    }
+    function restore(i) {
+        compact.hide()
+        navigate(i)
+        show()
+        raise()
+        requestActivate()
+    }
+    function startCollection() {
+        restore(4)
+        if (!busy && collection.readyForNat()) collection.launch("collection.nat")
+    }
+    DesktopWidgets {id:desktop; main:root}
+    CompactIsland {id:compact; main:root}
     function pathPart(p){return p ? p.split(/[\\/]/).pop() : ""}
 
     component Txt: Text { Accessible.role: Accessible.StaticText; Accessible.name: text; color:"#e9f2f7";font.family:"Segoe UI";font.pixelSize:14;wrapMode:Text.Wrap }
@@ -39,9 +65,9 @@ ApplicationWindow {
 
     Rectangle {
         anchors.fill: parent
-        gradient: Gradient { GradientStop { position: 0; color: "#091627" }
-            GradientStop { position: .55; color: "#122a38" }
-            GradientStop { position: 1; color: "#151a31" } }
+        gradient: Gradient { GradientStop { position: 0; color: root.theme.bg||"#091627" }
+            GradientStop { position: .55; color: root.theme.panel||"#122a38" }
+            GradientStop { position: 1; color: root.theme.end||"#151a31" } }
     }
     Canvas {
         id: backdrop; anchors.fill: parent
@@ -63,20 +89,28 @@ ApplicationWindow {
 
 
     Row { x: root.pad; y:17; spacing:8
-        Txt {text:"◉";color:"#9ce8cc";font.pixelSize:22}
+        Txt {text:"◉";color:root.theme.accent||"#9ce8cc";font.pixelSize:22}
         Txt {text:"Observer";font.pixelSize:22;font.weight:Font.DemiBold}
     }
     Txt {anchors.right:parent.right;anchors.rightMargin:root.pad;y:23;text:core.online?"Ядро 2.7.3":"Подключение…";color:core.online?"#afdecf":"#efbf84"}
     ColumnLayout {
         anchors.fill:parent;anchors.margins:root.pad;anchors.topMargin:73;anchors.bottomMargin:81;spacing:10
         RowLayout {Layout.fillWidth:true
-            Txt {text:root.pages[root.page];font.pixelSize:root.width<850?28:38;font.weight:Font.DemiBold;Layout.fillWidth:true}
-            Action {text:"Обновить данные";enabled:core.online;onClicked:core.command("reports.refresh",{})}
+            Txt {text:root.pages[root.page];font.pixelSize:root.width<850?24:34;font.weight:Font.DemiBold;Layout.fillWidth:true;maximumLineCount:1;elide:Text.ElideRight}
+            Action {text:"В островок";onClicked:{compact.openIsland();root.hide()}}
+            Action {text:"Обновить данные";enabled:core.online&&!root.busy;onClicked:core.command("reports.refresh",{})}
         }
         Txt {visible:!!(core.error||root.dataState.readError);text:core.error||root.dataState.readError||"";color:"#ffd0ab";Layout.fillWidth:true}
         Action {visible:!core.online; text:"Повторить подключение";onClicked:core.reconnect()}
+        RowLayout {
+            visible:root.page!==1 && (root.busy || !!root.op.error)
+            Layout.fillWidth:true
+            Txt {Layout.fillWidth:true;maximumLineCount:2;elide:Text.ElideRight;text:root.operationName+" · "+(root.op.error||root.op.stage||"Выполняется");color:root.op.error?"#ffc69d":"#a8ebcc"}
+            Action {text:"Остановить";visible:root.busy;enabled:core.online;onClicked:core.command("operation.cancel",{operationId:root.op.id})}
+        }
         GlassPane {
             Layout.fillWidth:true;Layout.fillHeight:true
+            tint:root.theme.panel ? Qt.alpha(root.theme.panel,0.82) : "#c01c3345"
             StackLayout {
                 anchors.fill:parent;anchors.margins:root.width<850?14:24;currentIndex:root.page
                 ColumnLayout {
@@ -140,7 +174,7 @@ ApplicationWindow {
                         delegate:Txt {required property string modelData;width:ListView.view.width;text:modelData;topPadding:5;bottomPadding:5}
                     }
                 }
-                CollectionPage {}
+                CollectionPage {id:collection}
                 ReportTable {view:"csv";label:"Соединения"}
                 AnalysisPage {}
                 ColumnLayout {
@@ -150,6 +184,22 @@ ApplicationWindow {
                     }
                     ReportTable {Layout.fillWidth:true;Layout.fillHeight:true;view:"traffic";label:"TOP трафика"}
                 }
+                WidgetPage {desk:desktop}
+                ColumnLayout {
+                    Txt {text:"Неполный сбор и ошибки";font.pixelSize:19;font.weight:Font.DemiBold}
+                    ListView {
+                        Layout.fillWidth:true
+                        Layout.fillHeight:true
+                        clip:true
+                        model:root.rows.filter(r=>r.status!=="COMPLETE")
+                        delegate:Txt {required property var modelData;width:ListView.view.width;topPadding:7;text:modelData.name+"  ·  "+modelData.status}
+                        Txt {visible:parent.count===0;text:"Нет проблемных роутеров в текущем отчёте";color:"#a6cdc9"}
+                    }
+                    Action {text:"Перейти к повторному сбору";enabled:!!root.dataState.retryCount;onClicked:root.navigate(4)}
+                }
+                SettingsPage {mode:"updates";main:root}
+                SettingsPage {mode:"appearance";main:root}
+                SettingsPage {mode:"guide";main:root}
             }
         }
     }
@@ -160,7 +210,7 @@ ApplicationWindow {
             Repeater {model:root.pages.slice(0,4)
                 Action {required property int index;required property string modelData;Layout.fillWidth:true;Layout.fillHeight:true
                     text:modelData;checkable:true;checked:root.page===index;onClicked:root.navigate(index)
-                    background:Rectangle {radius:16;color:parent.checked?"#375c61":"transparent";border.color:parent.visualFocus?"#a2f6d6":"transparent"}
+                    background:Rectangle {radius:16;color:parent.checked?(root.theme.stroke||"#375c61"):"transparent";border.color:parent.visualFocus?"#a2f6d6":"transparent"}
                 }
             }
             Action {id:more; text:"Ещё"; onClicked:other.open()
@@ -199,7 +249,15 @@ ApplicationWindow {
     FileDialog {id:openCsv;nameFilters:["CSV (*.csv)"];onAccepted:core.command("reports.select",{path:core.filePath(selectedFile)})}
     FileDialog {id:saveCsv;fileMode:FileDialog.SaveFile;nameFilters:["CSV (*.csv)"];defaultSuffix:"csv";onAccepted:core.command("export.csv",{path:core.filePath(selectedFile)})}
     Shortcut {sequence:"Esc";onActivated:root.expanded=false}
-    onClosing:event=>{if(root.busy){event.accepted=false;closePrompt.open()}}
+    Shortcut {sequence:"F1";onActivated:root.navigate(12)}
+    onClosing:event=>{
+        if (root.busy && core.online) {event.accepted=false;closePrompt.open()}
+        else if (desktop.layout.editing && core.online) {event.accepted=false;layoutPrompt.open()}
+        else Qt.quit()
+    }
+    Dialog {id:layoutPrompt;anchors.centerIn:parent;title:"Редактор раскладки";modal:true;standardButtons:Dialog.Ok
+        Label {text:"Нажмите «Готово» для сохранения или «Отмена» для выхода из редактора."}
+    }
     Dialog {id:closePrompt;anchors.centerIn:parent;title:"Выполняется операция";modal:true;standardButtons:Dialog.Ok
         Label {text:"Дождитесь завершения или воспользуйтесь кнопкой отмены."}
     }

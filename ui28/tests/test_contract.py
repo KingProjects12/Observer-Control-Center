@@ -13,6 +13,15 @@ from zipfile import ZipFile
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
 token = uuid.uuid4().hex
 address = "\\\\.\\pipe\\Observer28-" + token
+profile = Path(os.environ["LOCALAPPDATA"])/"ObserverControlCenter"
+layout = profile/"widgets.json"
+assert not layout.exists(), "Use a fresh disposable profile"
+profile.mkdir(exist_ok=True)
+original = json.dumps({"SchemaVersion":1,"Widgets":[
+    dict(Id=str(uuid.uuid4()),Kind=kind,MonitorId="primary",Column=i*2,Row=0,
+         Size={"Columns":2 if i==0 else 1,"Rows":1},Appearance={"Opacity":85})
+    for i,kind in enumerate([0,4])]}).encode()
+layout.write_bytes(original)
 host = subprocess.Popen([str(Path(sys.argv[1]).resolve()), token, str(os.getpid())], stdin=subprocess.PIPE)
 
 def connect():
@@ -112,10 +121,42 @@ try:
             table=call(pipe,"table.page",{"view":"csv","query":"192.0.2.5"})["result"]
             assert table["total"]==1 and "Acceptance" in table["rows"][0]
             broken=root/"wrong.csv"
-            broken.write_text("First;Second\\na;b\\n")
+            broken.write_text("First;Second\na;b\n")
             state=complete(call(pipe,"analysis.run",{"files":[str(source),str(broken)]})["result"]["operationId"],"partial")
             assert "Required NAT columns" in state["activity"]["error"]
             complete(call(pipe,"analysis.run",{"files":[str(broken)]})["result"]["operationId"],"error")
+            imported=complete(call(pipe,"flow.import",{"path":str(source)})["result"]["operationId"])
+            assert Path(imported["source"]).is_file()
+            assert "203.0.113.18" in Path(imported["source"]).read_text(encoding="utf-8-sig")
+            screen={"screenColumns":12,"screenRows":8}
+            def widget_state():
+                return call(pipe,"snapshot")["result"]["layout"]
+            def change(action,**args):
+                result=call(pipe,"widgets.change",dict(screen,action=action,stamp=widget_state()["stamp"],**args))
+                assert "error" not in result, result
+                return widget_state()
+            call(pipe,"widgets.refresh",screen)
+            before=widget_state()
+            card=before["cards"][0]
+            assert before["cards"][1]["column"]==4 and layout.read_bytes()==original
+            assert change("begin")["editing"]
+            assert not change("clear")["cards"]
+            assert len(change("discard")["cards"])==2 and layout.read_bytes()==original
+            prediction=call(pipe,"widgets.target",dict(screen,id=card["id"],x=3,y=0))["result"]
+            assert prediction["valid"] and prediction["row"]>=2
+            moved=change("move",id=card["id"],x=3,y=0)
+            assert (moved["cards"][0]["column"],moved["cards"][0]["row"])==(prediction["column"],prediction["row"])
+            assert (profile/"widgets.json.v1.bak").read_bytes()==original
+            assert "error" in call(pipe,"widgets.change",dict(screen,action="remove",stamp=before["stamp"],id=card["id"]))
+            locked=change("lock",id=card["id"])
+            assert "error" in call(pipe,"widgets.change",dict(screen,action="move",stamp=locked["stamp"],id=card["id"],x=1,y=4))
+            styled=change("appearance",id=card["id"],values={"opacity":70,"accent":"#00FFAA"})
+            assert styled["cards"][0]["appearance"]["opacity"]==70
+            assert change("begin")["editing"]
+            change("add",kind="Tcp",rows=1,columns=1)
+            assert len(change("commit")["cards"])==3
+            assert len(json.loads(layout.read_bytes())["Widgets"])==3
+    print("PASS offline flow import, editor cancel and commit, v1 backup, collision placement, lock, appearance, stale change rejection")
     print("PASS comparison, query, changes export, partial/bad CSV, router guardrails")
     print("PASS version rejection, bounded framing, local paths, reconnect snapshot, no double export, exact CSV copy, core CSV/XLSX")
 finally:

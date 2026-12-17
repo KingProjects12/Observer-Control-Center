@@ -59,7 +59,12 @@ internal static class Program
                     string requestId=req["id"]?.GetValue<string>()??"";
                     if(!Guid.TryParse(requestId,out _)) throw new InvalidDataException("Invalid request id");
                     string command=req["command"]?.GetValue<string>()??"";
-                    bool effect=command is not ("snapshot" or "reports.refresh" or "table.page");
+                    if (req["version"]?.GetValue<int>() != 1)
+                    {
+                        await Protocol.Write(pipe,new {id=requestId,error=new {code="version",message="Требуется IPC v1."}},token);
+                        return;
+                    }
+                    bool effect=command is not ("snapshot" or "reports.refresh" or "table.page" or "widgets.target" or "widgets.refresh");
                     if(!seen.TryGetValue(requestId,out var reply))
                     {
                         try { reply=new {id=requestId,result=ws.Execute(command,req["data"] as JsonObject ?? new JsonObject())}; }

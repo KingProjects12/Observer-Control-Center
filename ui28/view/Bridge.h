@@ -8,6 +8,8 @@
 #include <QTimer>
 #include <QVariantMap>
 #include <QHash>
+#include <QWindow>
+#include <QRect>
 
 class Bridge final : public QObject {
     Q_OBJECT
@@ -23,10 +25,14 @@ public:
     QString error() const {return issue;}
     Q_INVOKABLE void command(const QString &name,const QVariantMap &data={});
     Q_INVOKABLE void reconnect();
+    Q_INVOKABLE QRect workArea(QWindow *window=nullptr) const;
+    Q_INVOKABLE void showPassive(QWindow *window) const;
+    Q_INVOKABLE void placeUnder(QWindow *guide, QWindow *card) const;
     Q_INVOKABLE QString filePath(const QUrl &url) const { return QDir::toNativeSeparators(url.toLocalFile()); }
 signals:
     void changed();
     void tablePage(const QVariantMap &page);
+    void placementTarget(const QVariantMap &result);
 private:
     void send(const QString &name,const QJsonObject &data);
     void receive();
