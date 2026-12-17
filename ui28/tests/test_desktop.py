@@ -78,7 +78,20 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
             raise AssertionError(f"Launcher exited early: {proc.returncode}")
         name=title+page+(" · Состояние" if expanded else "")
         return next((w for w in ui.windows() if w.is_visible() and w.window_text()==name),None)
-    main=wait(lambda: find("Роутеры"),"Qt window",80)
+    def remove_exited_copy():
+        try:
+            exe.unlink(missing_ok=True)
+            return True
+        except PermissionError:
+            return False
+    try:
+        main=wait(lambda: find("Роутеры"),"Qt window",80)
+    except Exception:
+        if (output/"qml-errors.txt").exists():
+            print((output/"qml-errors.txt").read_text(encoding="utf-8"))
+        if proc.poll() is not None:
+            wait(remove_exited_copy,"release failed-launch image",30)
+        raise
     uia=IUIA().iuia
     def element(name):
         from pywinauto.controls.uiawrapper import UIAWrapper
@@ -131,6 +144,13 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
         user.PostMessageW(main.handle,0x100,0x1b,0x10001)
         user.PostMessageW(main.handle,0x101,0x1b,0xc0010001)
         wait(lambda:find("Роутеры"),"Escape closed island")
+        # A refreshed snapshot must drive both the table and the island.
+        (fixture/"00_Router_Status.csv").write_text("Router;Status;OfficeRows;AllRows;ReportFolder\nAcceptance;PARTIAL;1;2;\n")
+        press("Обновить данные")
+        wait(lambda:element("PARTIAL   ·   2"),"live router table after refresh")
+        press("Состояние сети")
+        wait(lambda:element("Acceptance · PARTIAL"),"updated island status")
+        press("Состояние сети")
         press("Отчёты")
         wait(lambda:find("Отчёты"),"dock navigation")
         press("Экспорт CSV и XLSX")
@@ -152,8 +172,10 @@ with tempfile.TemporaryDirectory(prefix="Glass-accept-") as temp:
                 except (AttributeError,TypeError,com_error): pass
         wait(selected,"Explorer selected the exported workbook",15).Quit()
         frame(1,"closed")
-        print("PASS real router status, mouse/keyboard/UIA island, dock, core export, reveal, clean close",flush=True)
     finally:
         user.PostMessageW(main.handle,0x10,0,0)
         proc.wait(timeout=30)
     assert proc.returncode==0 and list(folder.iterdir())==[exe]
+    # ARM emulation can keep the image mapped briefly after exit.
+    wait(remove_exited_copy,"release portable image after orderly exit",30)
+    print("PASS router snapshot update, mouse/keyboard/UIA island, dock, core export, Explorer selection, orderly exit",flush=True)

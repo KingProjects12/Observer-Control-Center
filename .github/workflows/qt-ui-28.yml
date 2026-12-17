@@ -74,6 +74,6 @@ jobs:
         if: always()
         with:
           name: Glass-screens-${{ matrix.os }}
-          path: glass-evidence/*.png
+          path: glass-evidence/
           if-no-files-found: warn
           retention-days: 30

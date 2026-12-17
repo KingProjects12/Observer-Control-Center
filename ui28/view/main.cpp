@@ -8,6 +8,8 @@
 #include "Bridge.h"
 #include <QImage>
 #include <QSaveFile>
+#include <QFile>
+#include <QQmlError>
 
 int main(int argc, char **argv)
 {
@@ -17,6 +19,17 @@ int main(int argc, char **argv)
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
     Bridge bridge;
     QQmlApplicationEngine engine;
+    const QStringList args = app.arguments();
+    int i = args.indexOf("--snapshot-dir");
+    if (i >= 0 && i + 1 < args.size()) {
+        const QDir output(args.at(i + 1));
+        QObject::connect(&engine, &QQmlEngine::warnings, &engine, [output](const QList<QQmlError> &warnings) {
+            QFile file(output.filePath("qml-errors.txt"));
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Append)) return;
+            for (const auto &warning : warnings)
+                file.write(warning.toString().toUtf8() + '\n');
+        });
+    }
     engine.rootContext()->setContextProperty("core", &bridge);
     bridge.start();
     engine.load(QUrl(QStringLiteral("qrc:/Main.qml")));
@@ -24,8 +37,6 @@ int main(int argc, char **argv)
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
     if (!window) return 2;
     // Capture the actual rendered window on the disposable acceptance desktop.
-    const QStringList args = app.arguments();
-    int i = args.indexOf("--snapshot-dir");
     if (i >= 0 && i + 1 < args.size()) {
         const QDir output(args.at(i + 1));
         auto *timer = new QTimer(window);

@@ -36,11 +36,13 @@ ColumnLayout {
         TextField {id:search; Layout.fillWidth:true; placeholderText:"Поиск по таблице";Accessible.name:placeholderText; selectByMouse:true; onTextEdited:root.reset()}
     }
     Flickable {
+        id: sheet
         Layout.fillWidth:true; Layout.fillHeight:true; clip:true; boundsBehavior:Flickable.StopAtBounds
         contentWidth:Math.max(width,root.headings.length*145);contentHeight:body.implicitHeight
-        ScrollBar.horizontal:ScrollBar{};ScrollBar.vertical:ScrollBar{}
+        ScrollBar.horizontal: ScrollBar {}
+        ScrollBar.vertical: ScrollBar {}
         Column {
-            id:body;width:parent.contentWidth
+            id:body;width:sheet.contentWidth
             Repeater {
                 model:[root.headings].concat(root.lines)
                 Row {
