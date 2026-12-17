@@ -7,6 +7,9 @@
   <ItemGroup>
     <Compile Include="../../LegacyCollector/*.cs" Exclude="../../LegacyCollector/LegacyCollectorWindow.cs;../../LegacyCollector/LegacyMainWindow.cs"/>
     <Compile Include="../../Services/ReportLocator.cs"/>
+    <Compile Include="../../Services/CsvTableReader.cs"/>
+    <Compile Include="../../Services/UiText.cs"/>
+    <Compile Include="../../Models/TrafficDevice.cs"/>
     <Compile Include="../../Services/DashboardCsvExport.cs"/>
     <EmbeddedResource Include="../../LegacyCollector/Assets/TrafficNetworkAnalyticsTemplate.xlsx" LogicalName="TrafficNetworkAnalyticsTemplate.xlsx"/>
   </ItemGroup>

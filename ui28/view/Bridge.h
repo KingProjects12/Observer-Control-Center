@@ -26,6 +26,7 @@ public:
     Q_INVOKABLE QString filePath(const QUrl &url) const { return QDir::toNativeSeparators(url.toLocalFile()); }
 signals:
     void changed();
+    void tablePage(const QVariantMap &page);
 private:
     void send(const QString &name,const QJsonObject &data);
     void receive();

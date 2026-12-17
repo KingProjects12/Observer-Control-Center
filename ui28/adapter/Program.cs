@@ -59,7 +59,7 @@ internal static class Program
                     string requestId=req["id"]?.GetValue<string>()??"";
                     if(!Guid.TryParse(requestId,out _)) throw new InvalidDataException("Invalid request id");
                     string command=req["command"]?.GetValue<string>()??"";
-                    bool effect=command is not ("snapshot" or "reports.refresh");
+                    bool effect=command is not ("snapshot" or "reports.refresh" or "table.page");
                     if(!seen.TryGetValue(requestId,out var reply))
                     {
                         try { reply=new {id=requestId,result=ws.Execute(command,req["data"] as JsonObject ?? new JsonObject())}; }

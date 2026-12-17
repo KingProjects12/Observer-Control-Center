@@ -101,7 +101,9 @@ void Bridge::accept(const QJsonObject &frame)
             capabilities=frame.value("capabilities").toVariant().toStringList();
             ready=true;issue.clear();apply(frame.value("snapshot").toObject());
         }else{
-            issue.clear();auto result=frame.value("result").toObject();if(result.contains("sequence"))apply(result);
+            auto result=frame.value("result").toObject();
+            if (cmd=="table.page") { emit tablePage(result.toVariantMap()); return; }
+            issue.clear();if(result.contains("sequence"))apply(result);
         }
     }
     emit changed();

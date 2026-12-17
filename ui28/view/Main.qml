@@ -12,12 +12,13 @@ ApplicationWindow {
     color: "#101d2e"
     property int page: 0
     property bool expanded: false
-    readonly property var pages: ["Роутеры","Отчёты","Фильтры","Журнал"]
+    readonly property var pages: ["Роутеры","Отчёты","Фильтры","Журнал","Сбор данных","Соединения","Анализ и TCP","TOP трафика"]
     readonly property var dataState: core.state || ({})
     readonly property var rows: dataState.routers || []
     readonly property var op: dataState.activity || ({})
     readonly property var result: dataState.receipt || ({})
     readonly property bool busy: op.state === "running"
+    readonly property bool exporting: busy && (op.command === "export.csv" || op.command === "export.analysis")
     readonly property int pad: width<850 ? 18 : 32
     readonly property string routerLabel: rows.length ? "Роутеров в отчёте: "+rows.length : "Сбор ещё не запускался"
     readonly property string details: rows.length ? rows.map(r=>r.name+" · "+r.status).join("   /   ") : "В последнем отчёте нет статусов роутеров."
@@ -79,7 +80,10 @@ ApplicationWindow {
             StackLayout {
                 anchors.fill:parent;anchors.margins:root.width<850?14:24;currentIndex:root.page
                 ColumnLayout {
-                    Txt {text:"Последний сбор NAT";font.pixelSize:19;font.weight:Font.DemiBold}
+                    RowLayout {Layout.fillWidth:true
+                        Txt {text:"Последний сбор NAT";font.pixelSize:19;font.weight:Font.DemiBold;Layout.fillWidth:true}
+                        Action {text:"Сбор данных";onClicked:root.navigate(4)}
+                    }
                     Txt {text:root.routerLabel;color:"#9ddcc9"}
                     ListView {Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:root.rows
                         delegate:Item {required property var modelData;width:ListView.view.width;height:46
@@ -97,10 +101,11 @@ ApplicationWindow {
                     Txt {text:root.dataState.source||"Отчёт не выбран";Layout.fillWidth:true;elide:Text.ElideMiddle;maximumLineCount:2;color:"#bbd6e0"}
                     Flow {Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
                         Action {text:"Выбрать CSV";enabled:core.online&&!root.busy;onClicked:openCsv.open()}
+                        Action {text:"Импорт потоков";enabled:core.online&&!root.busy;onClicked:importFlow.open()}
                         Action {text:"Сохранить CSV";enabled:core.online&&!root.busy&&!!root.dataState.source;onClicked:saveCsv.open()}
                         Action {text:"Экспорт CSV и XLSX";enabled:core.online&&!root.busy&&!!root.dataState.source;onClicked:core.command("export.analysis",{})}
                     }
-                    Txt {visible:!!root.op.state;text:root.op.state==="running"?"Выполняется: "+root.op.stage:
+                    Txt {visible:!!root.op.command && root.op.command.indexOf("export.")===0;text:root.op.state==="running"?"Выполняется: "+root.op.stage:
                         ({"complete":"Выгрузка завершена","partial":"Частичный результат","error":"Ошибка выгрузки","cancelled":"Выгрузка отменена"})[root.op.state]||"";color:"#a8ebcc"}
                     Txt {visible:!!root.op.error;text:root.op.error||"";Layout.fillWidth:true;color:"#ffc69d"}
                     Txt {visible:!!root.result.path;text:"Сохранено CSV: "+(root.result.csvFiles||0)+" · "+root.pathPart(root.result.path);Layout.fillWidth:true}
@@ -135,17 +140,36 @@ ApplicationWindow {
                         delegate:Txt {required property string modelData;width:ListView.view.width;text:modelData;topPadding:5;bottomPadding:5}
                     }
                 }
+                CollectionPage {}
+                ReportTable {view:"csv";label:"Соединения"}
+                AnalysisPage {}
+                ColumnLayout {
+                    RowLayout {
+                        Action {text:"Выбрать TOP CSV";enabled:core.online&&!root.busy;onClicked:openTraffic.open()}
+                        Action {text:"Собрать трафик";onClicked:root.navigate(4)}
+                    }
+                    ReportTable {Layout.fillWidth:true;Layout.fillHeight:true;view:"traffic";label:"TOP трафика"}
+                }
             }
         }
     }
     GlassPane {
-        width:Math.min(parent.width-24,515);height:52;radius:25
+        width:Math.min(parent.width-24,565);height:52;radius:25
         anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:14;tint:"#f0192c3d"
         RowLayout {anchors.fill:parent;anchors.margins:6;spacing:3
-            Repeater {model:root.pages
+            Repeater {model:root.pages.slice(0,4)
                 Action {required property int index;required property string modelData;Layout.fillWidth:true;Layout.fillHeight:true
                     text:modelData;checkable:true;checked:root.page===index;onClicked:root.navigate(index)
                     background:Rectangle {radius:16;color:parent.checked?"#375c61":"transparent";border.color:parent.visualFocus?"#a2f6d6":"transparent"}
+                }
+            }
+            Action {id:more; text:"Ещё"; onClicked:other.open()
+                Menu {id:other; y:-height
+                    Instantiator {model:root.pages.slice(4)
+                        delegate:MenuItem {required property int index; required property string modelData; text:modelData;onTriggered:root.navigate(index+4)}
+                        onObjectAdded:(index,object)=>other.insertItem(index,object)
+                        onObjectRemoved:(index,object)=>other.removeItem(object)
+                    }
                 }
             }
         }
@@ -167,14 +191,16 @@ ApplicationWindow {
             Accessible.role:Accessible.StaticText;Accessible.name:text;Accessible.ignored:!visible
         }
     }
-    Rectangle {anchors.left:island.right;anchors.leftMargin:5;y:18;visible:root.busy;width:badge.implicitWidth+12;height:24;radius:12;color:"#283b55"
+    Rectangle {anchors.left:island.right;anchors.leftMargin:5;y:18;visible:root.exporting;width:badge.implicitWidth+12;height:24;radius:12;color:"#283b55"
         Txt {id:badge;anchors.centerIn:parent;text:(root.op.stage||"Экспорт")+(root.op.total?" "+root.op.done+"/"+root.op.total:"");color:"#bfe2ff";font.pixelSize:12}
     }
+    FileDialog {id:openTraffic;nameFilters:["CSV (*.csv)"];onAccepted:core.command("traffic.open",{path:core.filePath(selectedFile)})}
+    FileDialog {id:importFlow;nameFilters:["CSV (*.csv)"];onAccepted:core.command("flow.import",{path:core.filePath(selectedFile)})}
     FileDialog {id:openCsv;nameFilters:["CSV (*.csv)"];onAccepted:core.command("reports.select",{path:core.filePath(selectedFile)})}
     FileDialog {id:saveCsv;fileMode:FileDialog.SaveFile;nameFilters:["CSV (*.csv)"];defaultSuffix:"csv";onAccepted:core.command("export.csv",{path:core.filePath(selectedFile)})}
     Shortcut {sequence:"Esc";onActivated:root.expanded=false}
     onClosing:event=>{if(root.busy){event.accepted=false;closePrompt.open()}}
-    Dialog {id:closePrompt;anchors.centerIn:parent;title:"Выполняется выгрузка";modal:true;standardButtons:Dialog.Ok
-        Label {text:"Отмените операцию в разделе «Отчёты» или дождитесь завершения."}
+    Dialog {id:closePrompt;anchors.centerIn:parent;title:"Выполняется операция";modal:true;standardButtons:Dialog.Ok
+        Label {text:"Дождитесь завершения или воспользуйтесь кнопкой отмены."}
     }
 }

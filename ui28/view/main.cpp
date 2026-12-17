@@ -7,6 +7,7 @@
 #include <QQmlContext>
 #include "Bridge.h"
 #include <QImage>
+#include <QSaveFile>
 
 int main(int argc, char **argv)
 {
@@ -32,7 +33,8 @@ int main(int argc, char **argv)
         timer->setInterval(220);
         QObject::connect(timer, &QTimer::timeout, window, [window, output] {
                 const QString name = QString("screen-%1-%2.png").arg(window->property("page").toInt()).arg(window->property("expanded").toBool() ? "open" : "closed");
-                window->grabWindow().save(output.filePath(name));
+                QSaveFile file(output.filePath(name));
+                if (file.open(QIODevice::WriteOnly) && window->grabWindow().save(&file,"PNG")) file.commit();
         });
         auto capture = [timer] { timer->start(); };
         QObject::connect(window, &QWindow::windowTitleChanged, window, [capture] { capture(); });

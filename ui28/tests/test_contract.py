@@ -76,11 +76,11 @@ try:
             restored = msg["snapshot"]["source"]
             assert restored == selected["result"]["source"] and source.samefile(restored), (source, restored)
             assert call(pipe,"export.csv",{"path":str(dest)},key)["result"]["operationId"] == ident
-            def complete(op):
+            def complete(op, expected="complete"):
                 for _ in range(150):
                     state = call(pipe,"snapshot")["result"]
                     if state["activity"]["id"] == op and state["activity"]["state"]!="running":
-                        assert state["activity"]["state"]=="complete", state["activity"]
+                        assert state["activity"]["state"]==expected, state["activity"]
                         return state
                     time.sleep(.05)
                 raise TimeoutError(op)
@@ -93,6 +93,30 @@ try:
             with ZipFile(receipt["workbook"]) as workbook:
                 assert workbook.testzip() is None
             assert "203.0.113.18" in (Path(receipt["workbook"]).parent/"Office_IP_Port.csv").read_text(encoding="utf-8-sig")
+            assert "error" in call(pipe,"router.probe",{"addresses":"203.0.113.5"})
+            assert "error" in call(pipe,"collection.nat",{"addresses":"192.168.1.1"})
+            assert "error" in call(pipe,"collection.retry",{})
+            assert "error" in call(pipe,"analysis.tcp",{})
+            assert "error" in call(pipe,"filters.save",{"kind":"analysis","text":"bad"})
+            assert not call(pipe,"snapshot")["result"]["filter"]
+            later=root/"later.csv"
+            later.write_text(source.read_text().replace("203.0.113.18","203.0.113.19"))
+            compare=call(pipe,"analysis.compare",{"files":[str(source)],"later":[str(later)]})
+            state=complete(compare["result"]["operationId"])
+            assert state["analysis"]["destinations"]==2 and state["analysis"]["changes"]==2
+            assert not state["analysis"]["canCheckTcp"]
+            tab=call(pipe,"table.page",{"view":"changes","query":"203.0.113.19"})["result"]
+            assert tab["total"]==1 and "NEW OBSERVATION" in tab["rows"][0],tab
+            saved=complete(call(pipe,"export.analysis")["result"]["operationId"])["receipt"]
+            assert saved["csvFiles"]>3 and Path(saved["workbook"]).exists(),saved
+            table=call(pipe,"table.page",{"view":"csv","query":"192.0.2.5"})["result"]
+            assert table["total"]==1 and "Acceptance" in table["rows"][0]
+            broken=root/"wrong.csv"
+            broken.write_text("First;Second\\na;b\\n")
+            state=complete(call(pipe,"analysis.run",{"files":[str(source),str(broken)]})["result"]["operationId"],"partial")
+            assert "Required NAT columns" in state["activity"]["error"]
+            complete(call(pipe,"analysis.run",{"files":[str(broken)]})["result"]["operationId"],"error")
+    print("PASS comparison, query, changes export, partial/bad CSV, router guardrails")
     print("PASS version rejection, bounded framing, local paths, reconnect snapshot, no double export, exact CSV copy, core CSV/XLSX")
 finally:
     host.stdin.close()

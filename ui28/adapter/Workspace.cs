@@ -7,10 +7,12 @@ using System.Threading.Channels;
 internal sealed record Activity(string id, string command, string state, string stage = "", int done = 0, int total = 0, string error = "");
 internal sealed record Receipt(string path, int csvFiles, string? workbook, string? workbookError);
 internal sealed record RouterRow(string name, string status, string observations);
-internal sealed class Workspace
+internal sealed partial class Workspace
 {
     internal static readonly string[] Commands = ["snapshot", "reports.refresh", "reports.select", "filters.save",
-        "export.csv", "export.analysis", "result.reveal", "operation.cancel"];
+        "export.csv", "export.analysis", "result.reveal", "operation.cancel",
+        "analysis.run", "analysis.compare", "analysis.tcp", "table.page", "traffic.open", "flow.import",
+        "collection.nat", "collection.retry", "collection.traffic", "router.probe", "report.reveal"];
     private readonly object gate = new();
     private readonly List<string> journal = [];
     private readonly Queue<Activity> history = new();
@@ -28,14 +30,16 @@ internal sealed class Workspace
     private void Notify() { sequence++; Changed.Writer.TryWrite(true); }
     private void Log(string text)
     {
-        journal.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + text);
+        journal.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + Clip(text, 360));
         if (journal.Count > 80) journal.RemoveAt(0);
     }
     internal object Snapshot()
     {
         lock (gate) return new { sequence, routers, source, filter, natFilter, readError, activity, receipt,
+            analysis=AnalysisSummary(), trafficFile, reportFile, retryCount=lastBatch?.Statuses.Count(row => row.Status != "COMPLETE") ?? 0,
             journal=journal.ToArray(), history=history.ToArray() };
     }
+    private static string Clip(string value, int length) => value.Length > length ? value[..length] : value;
     private string FilterPath(bool nat) => Path.Combine(profile, nat ? "nat-network-filters.txt" : "analysis-network-filters.txt");
     private static string ReadSetting(string path) => File.Exists(path) ? File.ReadAllText(path).Trim() : "";
     private void Refresh()
@@ -44,9 +48,12 @@ internal sealed class Workspace
         {
             string? file = ReportLocator.FindLatest("00_Router_Status.csv");
             routers = file == null ? [] : AccessAnalyzer.ReadCsv(file).Where(r => !string.IsNullOrEmpty(r.GetValueOrDefault("Router")))
-                .Select(r=>new RouterRow(r["Router"],r.GetValueOrDefault("Status",""),r.GetValueOrDefault("AllRows",""))).Take(100).ToArray();
+                .Select(r=>new RouterRow(Clip(r["Router"],160),Clip(r.GetValueOrDefault("Status",""),100),Clip(r.GetValueOrDefault("AllRows",""),40))).Take(100).ToArray();
             if (!File.Exists(source)) source = ReportLocator.FindLatest("01_All_Connections.csv") ?? ReportLocator.FindLatest("07_Office_To_Connections.csv") ?? "";
-            filter = ReadSetting(FilterPath(false)); natFilter = ReadSetting(FilterPath(true)); readError = "";
+            var refreshedFilter = ReadSetting(FilterPath(false));
+            if (filter != refreshedFilter) analysisResult = null;
+            filter = refreshedFilter; natFilter = ReadSetting(FilterPath(true)); readError = "";
+            if (!File.Exists(trafficFile)) trafficFile = ReportLocator.FindLatest("08_Top_Traffic.csv") ?? "";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException)
         { readError = e.Message; }
@@ -67,6 +74,10 @@ internal sealed class Workspace
             switch(command)
             {
                 case "snapshot": return Snapshot();
+                case "table.page": return TablePage(data);
+                case "report.reveal":
+                    if (!File.Exists(reportFile) && !Directory.Exists(reportFile)) throw new FileNotFoundException("Отчёт недоступен.");
+                    ShellResult.Show(reportFile); return new { opened = true };
                 case "reports.refresh": Refresh(); return Snapshot();
                 case "operation.cancel":
                     if (activity?.id != ReadArg(data,"operationId") || running == null) throw new InvalidOperationException("Операция уже завершена.");
@@ -81,7 +92,7 @@ internal sealed class Workspace
             {
                 var file = LocalCsv(ReadArg(data,"path"));
                 if (!File.Exists(file)) throw new FileNotFoundException("CSV не найден.");
-                source=file; Log("Выбран " + Path.GetFileName(file)); Notify(); return Snapshot();
+                source=file; analysisResult=null; Log("Выбран " + Path.GetFileName(file)); Notify(); return Snapshot();
             }
             if (command == "filters.save")
             {
@@ -93,60 +104,76 @@ internal sealed class Workspace
                 var stage = target+"."+Guid.NewGuid().ToString("N")+".tmp";
                 try { File.WriteAllText(stage,normalized); File.Move(stage,target,true); }
                 finally { if(File.Exists(stage)) File.Delete(stage); }
-                if (kind=="nat") natFilter=normalized; else filter=normalized;
+                if (kind=="nat") natFilter=normalized;
+                else { filter=normalized; analysisResult=null; }
                 Notify(); return Snapshot();
             }
-            if (command is not ("export.csv" or "export.analysis")) throw new NotSupportedException("Неизвестная команда.");
-            string input = source, networks=filter;
-            if (!File.Exists(input)) throw new FileNotFoundException("Выберите существующий CSV.");
-            string output = command=="export.csv" ? LocalCsv(ReadArg(data,"path")) :
+            if (command is not ("export.csv" or "export.analysis")) return StartModule(command, data);
+            string input = source, networks = filter;
+            var analysis = analysisResult;
+            if ((command == "export.csv" || analysis == null) && !File.Exists(input))
+                throw new FileNotFoundException("Выберите существующий CSV.");
+            string output = command == "export.csv" ? LocalCsv(ReadArg(data,"path")) :
                 Path.Combine(ReportLocator.ResultsRoot, "Access_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")+"_"+Guid.NewGuid().ToString("N")[..8]);
             if (StringComparer.OrdinalIgnoreCase.Equals(input,output)) throw new ArgumentException("Выберите другой файл назначения.");
-            var cts = new CancellationTokenSource();
-            running = cts;
-            var job = new Activity(Guid.NewGuid().ToString("N"),command,"running");
-            activity=job; Log("Экспорт начат"); Notify();
-            pending=Task.Run(()=>Export(job,input,output,networks,cts));
-            return new { operationId=job.id };
+            return Start(command, (ct, progress) =>
+            {
+                Receipt saved;
+                if (command == "export.csv")
+                {
+                    DashboardCsvExport.CopyReport(input, output, new InlineProgress(n => progress("CSV",n,100)), ct);
+                    saved = new Receipt(output,1,null,null);
+                }
+                else
+                {
+                    progress("Анализ",0,0);
+                    var result = analysis ?? AnalyzeFiles([input],networks,ct);
+                    var files = Engine.SaveAccessReport(output,result,ct,progress);
+                    saved = new Receipt(files.WorkbookPath ?? output,files.CsvFiles,files.WorkbookPath,files.WorkbookError);
+                }
+                lock(gate) receipt = saved;
+                return saved.workbookError;
+            });
         }
     }
-    private sealed class InlineProgress(Action<int> update) : IProgress<int> { public void Report(int value)=>update(value); }
-    private void Export(Activity job,string input,string output,string networks,CancellationTokenSource cts)
+    private sealed class InlineProgress(Action<int> update) : IProgress<int> { public void Report(int value) => update(value); }
+    private object Start(string command, Func<CancellationToken,Action<string,int,int>,string?> execute)
     {
-        void Progress(string stage,int done,int total)
-        { lock(gate) { activity=job with {stage=stage,done=done,total=total}; Notify(); } }
-        Receipt? result=null; string state="complete", error="";
-        try
+        var cts = new CancellationTokenSource();
+        running = cts;
+        var job = new Activity(Guid.NewGuid().ToString("N"),command,"running");
+        activity = job;
+        Log(command + " · запуск");
+        Notify();
+        pending = Task.Run(() =>
         {
-            if (job.command=="export.csv")
+            string state = "complete", error = "";
+            void Progress(string stage, int done, int total)
             {
-                DashboardCsvExport.CopyReport(input,output,new InlineProgress(n=>Progress("CSV",n,100)),cts.Token);
-                result=new Receipt(output,1,null,null);
+                lock (gate) { activity = job with { stage=Clip(stage,300), done=done, total=total }; Notify(); }
             }
-            else
+            try
             {
-                Progress("Анализ",0,0);
-                var analysis=AccessAnalyzer.Analyze([input],networks,cts.Token);
-                var failed=analysis.Audit.FirstOrDefault(row=>row.Result.StartsWith("ERROR",StringComparison.Ordinal));
-                if(failed!=null) throw new InvalidDataException(failed.Result);
-                var saved=Engine.SaveAccessReport(output,analysis,cts.Token,Progress);
-                result=new Receipt(saved.WorkbookPath ?? output,saved.CsvFiles,saved.WorkbookPath,saved.WorkbookError);
-                if(saved.WorkbookError!=null){state="partial";error=saved.WorkbookError;}
+                var warning = execute(cts.Token, Progress);
+                if (warning != null) { state = "partial"; error = warning; }
             }
-        }
-        catch(OperationCanceledException) {state="cancelled";}
-        catch(Exception ex) {state="error";error=ex.Message;}
-        finally
-        {
-            lock(gate)
+            catch (OperationCanceledException) when (cts.IsCancellationRequested) { state = "cancelled"; }
+            catch (Exception ex) { state = "error"; error = ex.Message; }
+            finally
             {
-                if(result!=null)receipt=result;
-                activity=job with {state=state,error=error}; history.Enqueue(activity);
-                while(history.Count>32)history.Dequeue();
-                running=null;Log("Экспорт: "+state);Notify();
+                lock (gate)
+                {
+                    activity = job with { state=state, error=Clip(error,600) };
+                    history.Enqueue(activity);
+                    while(history.Count>32) history.Dequeue();
+                    running=null;
+                    Log(command+" · "+state);
+                    Notify();
+                }
+                cts.Dispose();
             }
-            cts.Dispose();
-        }
+        });
+        return new { operationId=job.id };
     }
     internal Task Stop() { lock(gate){running?.Cancel();return pending;} }
 }
