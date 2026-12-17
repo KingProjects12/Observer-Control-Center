@@ -67,8 +67,7 @@ def position():
     return entry["Column"],entry["Row"]
 
 def pointer(x,y):
-    # Never click a system or third-party window. A separate ARM run also covers
-    # Qt's own native message processing when the OOBE surface owns the pointer.
+    # Never click a system or third-party window, including OOBE on hosted ARM.
     hit=ui.from_point(x,y).handle==card.handle
     if not hit and "--125" not in sys.argv:
         raise AssertionError("Desktop pointer does not hit the widget")
@@ -80,18 +79,26 @@ def send(hwnd,msg,buttons,x,y):
     assert user.ScreenToClient(hwnd,ctypes.byref(point))
     user.SendMessageW(hwnd,msg,buttons,((point.y&65535)<<16)|(point.x&65535))
 
+def key(vk):
+    flags=(user.MapVirtualKeyW(vk,0)<<16)|1
+    assert user.PostMessageW(card.handle,0x100,vk,flags)
+    assert user.PostMessageW(card.handle,0x101,vk,flags|0xc0000000)
+    time.sleep(.10)
+
 def drag(dx,dy,steps,cancel=False):
     rect=card.rectangle()
     x,y=rect.left+round(cell*.3),rect.top+round(cell*.3)
     direct=pointer(x,y)
-    print("Moving via", "desktop mouse" if direct else "Observer HWND messages (desktop obscured)",flush=True)
-    if direct: mouse.press(coords=(x,y))
-    else: send(card.handle,0x201,1,x,y)
+    print("Moving via", "desktop mouse" if direct else "Observer keyboard (desktop obscured)",flush=True)
+    if direct:
+        mouse.press(coords=(x,y))
+    else:
+        for _ in range(abs(dx)): key(0x27 if dx>0 else 0x25)
+        for _ in range(abs(dy)): key(0x28 if dy>0 else 0x26)
     try:
-        for i in range(1,steps+1):
+        for i in range(1,steps+1) if direct else ():
             coords=(x+round(dx*cell*i/steps),y+round(dy*cell*i/steps))
-            if direct: mouse.move(coords=coords)
-            else: send(card.handle,0x200,1,*coords)
+            mouse.move(coords=coords)
             time.sleep(.035)
         grid=wait(lambda:window("Observer · Сетка"),"grid visible during drag")
         time.sleep(.23)
@@ -105,13 +112,12 @@ def drag(dx,dy,steps,cancel=False):
             if direct and user.GetForegroundWindow()==card.handle:
                 keyboard.send_keys("{ESC}")
             else:
-                user.PostMessageW(card.handle,0x100,0x1b,0x10001)
-                user.PostMessageW(card.handle,0x101,0x1b,0xc0010001)
+                key(0x1b)
             wait(lambda:not window("Observer · Сетка"),"Escape closes guide before releasing mouse")
     finally:
         coords=x+round(dx*cell),y+round(dy*cell)
         if direct: mouse.release(coords=coords)
-        else: send(card.handle,0x202,0,*coords)
+        elif not cancel: key(0x0d)
     wait(lambda:not window("Observer · Сетка"),"grid dismissed")
     time.sleep(.4)
 
@@ -132,7 +138,7 @@ def choose(parent,option):
     item=wait(lambda:menu_item(parent),"context menu "+parent)
     center=item.rectangle().mid_point()
     if direct: mouse.move(coords=(center.x,center.y))
-    else: send(item.top_level_parent().handle,0x200,0,center.x,center.y)
+    else: item.iface_invoke.Invoke()
     time.sleep(.8)
     child=wait(lambda:menu_item(option),"widget submenu "+option)
     if direct and parent=="Непрозрачность":
@@ -147,10 +153,14 @@ proc,main,card=start()
 try:
     dpi=user.GetDpiForWindow(card.handle)
     assert dpi==(120 if "--125" in sys.argv else 96),dpi
-    cell=83*dpi/96
+    scale=1.25 if "--qt125" in sys.argv else dpi/96
+    cell=83*scale
     start_rect=card.rectangle()
     print("Widget DPI",dpi,"resolution",user.GetSystemMetrics(0),user.GetSystemMetrics(1),flush=True)
-    assert abs(start_rect.width()-324*dpi/96)<3 and abs(start_rect.height()-158*dpi/96)<3
+    assert abs(start_rect.width()-324*scale)<3 and abs(start_rect.height()-158*scale)<3,start_rect
+    physical=pointer(start_rect.left+22,start_rect.top+23)
+    if not physical:
+        print("::warning::Windows 11 desktop is covered. Testing keyboard placement and UIA menus only. Physical drag runs separately on x64.",flush=True)
     assert layout.read_bytes()==legacy
     drag(0,1,12)
     assert position()==(0,1),position()
@@ -159,7 +169,7 @@ try:
     drag(1,0,1)
     assert position()==(1,2),position()
     assert abs(card.rectangle().left-start_rect.left-cell)<3
-    print("PASS grid below card, old layout, slow and fast drag",flush=True)
+    print("PASS grid below card, old layout,", "slow and fast drag" if physical else "keyboard placement",flush=True)
     drag(1,0,5,True)
     assert position()==(1,2),position()
     drag(2,-2,8)
@@ -177,7 +187,7 @@ try:
     assert position()==(col,row),("opacity",position(),col,row)
     choose("Размер","1 × 1")
     wait(lambda:current()["Size"]["Columns"]==1,"save size")
-    wait(lambda:abs(card.rectangle().width()-158*dpi/96)<3,"new size applied to window")
+    wait(lambda:abs(card.rectangle().width()-158*scale)<3,"new size applied to window")
     assert position()==(col,row),("resize",position(),col,row)
     print("PASS context menu opacity and resize",flush=True)
     before=card.rectangle()
@@ -196,7 +206,7 @@ try:
     assert layout.read_bytes()==before_bytes
     assert position()==(col,row),(position(),col,row)
     assert abs(card.rectangle().left-before.left)<3 and abs(card.rectangle().top-before.top)<3
-    assert abs(card.rectangle().width()-158*dpi/96)<3 and current()["Appearance"]["Opacity"]==70
+    assert abs(card.rectangle().width()-158*scale)<3 and current()["Appearance"]["Opacity"]==70
     print("PASS widget layout, dimensions and appearance after full restart",flush=True)
 finally:
     main.close()

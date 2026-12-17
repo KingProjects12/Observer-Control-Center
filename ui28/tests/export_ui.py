@@ -8,6 +8,8 @@ from zipfile import ZipFile
 from PIL import ImageGrab
 import win32con
 import win32gui
+import win32clipboard
+from pywinauto import keyboard
 
 
 def exercise_exports(ui,main,fixture,output,wait,press,element,selected):
@@ -31,14 +33,38 @@ def exercise_exports(ui,main,fixture,output,wait,press,element,selected):
         click(action)
         dialog=wait(lambda:next((w for w in ui.windows(process=pid)
                     if w.class_name()=="#32770" and w.is_visible()),None),"native file dialog",12)
-        field=wait(lambda:next((x for x in dialog.descendants(class_name="Edit")
-                   if x.control_id() in (1148,1001)),None),"file name",8)
-        field.set_edit_text(str(path))
-        wait(lambda:field.window_text()==str(path),"entered path",5)
-        ok=wait(lambda:next((x for x in dialog.descendants(class_name="Button")
-                if x.control_id()==1 and x.is_enabled()),None),"dialog confirmation",5)
-        ok.click()
-        wait(lambda:not win32gui.IsWindowVisible(dialog.handle),"file dialog dismissed",10)
+        # A native IFileDialog can display WM_SETTEXT without updating the chosen path.
+        # Paste into the same file name control a user edits on the disposable desktop.
+        win32clipboard.OpenClipboard()
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardText(str(path),win32con.CF_UNICODETEXT)
+        finally:
+            win32clipboard.CloseClipboard()
+        def filled():
+            return any(x.window_text()==str(path) for x in dialog.descendants(class_name="Edit"))
+        try:
+            if win32gui.GetForegroundWindow()==dialog.handle:
+                keyboard.send_keys("%n^a^v")
+            else:
+                field=wait(lambda:next((x for x in dialog.descendants(class_name="Edit")
+                           if x.control_id() in (1148,1001)),None),"file name",8)
+                field.send_message(win32con.EM_SETSEL,0,-1)
+                field.send_message(win32con.WM_PASTE)
+            wait(filled,"path entered in native dialog",5)
+            if win32gui.GetForegroundWindow()==dialog.handle:
+                keyboard.send_keys("{ENTER}")
+            else:
+                ok=wait(lambda:next((x for x in dialog.descendants(class_name="Button")
+                        if x.control_id()==1 and x.is_enabled()),None),"dialog confirmation",5)
+                ok.click()
+            wait(lambda:not win32gui.IsWindowVisible(dialog.handle),"file dialog dismissed",8)
+            print("PASS native dialog",action,path.name,flush=True)
+        except AssertionError:
+            print("Native dialog controls",[(x.class_name(),x.control_id(),x.window_text()[:100])
+                  for x in dialog.descendants() if x.class_name() in ("Button","Edit","Static")],flush=True)
+            ImageGrab.grab().save(output/"native-dialog.png")
+            raise
 
     press("В островок")
     small=wait(island,"compact island",8)
@@ -68,20 +94,25 @@ def exercise_exports(ui,main,fixture,output,wait,press,element,selected):
         for port in range(1,count+1):
             stream.write(f"2026-01-01;1;Acceptance;192.0.2.5;203.0.113.18;{port};TCP\n")
     native_file("Выбрать CSV",large)
-    wait(lambda:element(str(large)),"new source selected",8)
+    wait(lambda:element(str(large.resolve())) or element(str(large)),"new source selected",8)
     def folders():
         return set(fixture.parent.glob("Access_*"))
     before=folders()
     press("Экспорт CSV и XLSX")
     small=wait(island,"temporary export indicator",8)
     seen=set()
+    observed=set()
     end=time.monotonic()+80
     while time.monotonic()<end and small.is_visible():
         badge=element("Статус экспорта",small)
         primary=element("Вернуть Observer",small)
         if not badge or not primary:
+            time.sleep(.025)
             continue
         description=badge.element_info.element.CurrentHelpText or ""
+        if len(observed)<5 and description not in observed:
+            observed.add(description)
+            print("Observed badge",repr(description),repr(primary.element_info.element.CurrentHelpText),flush=True)
         match=re.fullmatch(r"(CSV|XLSX)\s+(\d+)/(\d+)",description)
         if match and match[1] not in seen:
             assert 0<=int(match[2])<=int(match[3])
@@ -92,7 +123,7 @@ def exercise_exports(ui,main,fixture,output,wait,press,element,selected):
                 ImageGrab.grab(bbox=(r.left,r.top,r.right,r.bottom)).save(output/("island-"+match[1]+".png"))
             print("PASS export badge and unchanged router status",description,flush=True)
         time.sleep(.025)
-    assert seen=={"CSV","XLSX"},seen
+    assert seen=={"CSV","XLSX"},(seen,observed)
     wait(lambda:element("Выгрузка завершена") and not island(),"finished badge cleared",10)
     export,=folders()-before
     assert len(list(export.glob("*.csv")))==3

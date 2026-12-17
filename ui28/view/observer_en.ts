@@ -78,6 +78,7 @@
 </context>
 <context>
     <name>DesktopCard</name>
+    <message><source>Стрелки для перемещения, Enter для сохранения, Esc для отмены.</source><translation>Move with the arrow keys, save with Enter, cancel with Esc.</translation></message>
     <message><source>Открыть</source><translation>Open</translation></message>
     <message><source>Старт</source><translation>Start</translation></message>
     <message><source>Стоп</source><translation>Stop</translation></message>

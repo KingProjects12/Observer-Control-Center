@@ -11,25 +11,39 @@ permissions:
 jobs:
   package:
     runs-on: windows-latest
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
-      - name: Locate preinstalled .NET 10 SDK
+      # Only test scripts are outside this key. Restore exact input matches, never a partial key.
+      - name: Reuse the identical portable image for test-only revisions
+        id: image
+        uses: actions/cache@v4
+        with:
+          path: |
+            package-glass/Observer28.exe
+            package-glass/Observer28.exe.sha256
+          key: observer28-x64-${{ hashFiles('ui28/view/**', 'ui28/adapter/**', 'ui28/global.json', 'ui28/README.md', 'ui28/launcher.cpp', 'ui28/package.py', 'LegacyCollector/**', 'Models/**', 'Services/**', 'Widgets/**', 'Directory.Build.*', '.github/workflows/qt-ui-28.yml') }}
+      - name: Locate preinstalled .NET 10 SDK and the Qt cache
+        if: steps.image.outputs.cache-hit != 'true'
         id: sdk
         shell: pwsh
         run: |
           if (dotnet --list-sdks | Where-Object { $_ -match '^10\.0\.' }) { "found=true" >> $env:GITHUB_OUTPUT }
+          $qt = Join-Path (Split-Path -Parent $env:GITHUB_WORKSPACE) 'Qt/6.8.3/msvc2022_64'
+          "qt=$qt" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
-        if: steps.sdk.outputs.found != 'true'
+        if: steps.image.outputs.cache-hit != 'true' && steps.sdk.outputs.found != 'true'
         with:
           dotnet-version: '10.0.x'
       - name: Use cached Qt SDK without reinstalling its downloader
+        if: steps.image.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         id: sdk-qt
         with:
-          path: ../Qt/6.8.3/msvc2022_64
+          path: ${{ steps.sdk.outputs.qt }}
           key: observer28-msvc2022-x64-qt-6.8.3-v1
       - uses: jurplel/install-qt-action@v4
-        if: steps.sdk-qt.outputs.cache-hit != 'true'
+        if: steps.image.outputs.cache-hit != 'true' && steps.sdk-qt.outputs.cache-hit != 'true'
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
@@ -38,14 +52,16 @@ jobs:
         if: steps.sdk-qt.outputs.cache-hit == 'true'
         shell: pwsh
         run: |
-          $qt = (Resolve-Path ../Qt/6.8.3/msvc2022_64).Path
+          $qt = (Resolve-Path '${{ steps.sdk.outputs.qt }}').Path
           "$qt/bin" >> $env:GITHUB_PATH
           "QT_ROOT_DIR=$qt" >> $env:GITHUB_ENV
           "CMAKE_PREFIX_PATH=$qt" >> $env:GITHUB_ENV
       - uses: ilammy/msvc-dev-cmd@v1
+        if: steps.image.outputs.cache-hit != 'true'
         with:
           arch: x64
-      - name: Build the provider and Qt view in parallel, verify IPC and package once
+      - name: Build the provider and Qt view in parallel and package once
+        if: steps.image.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $build = Start-Process dotnet -WorkingDirectory ui28 -ArgumentList 'publish adapter/CoreHost.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o ../stage-glass/core' -NoNewWindow -PassThru
@@ -63,9 +79,12 @@ jobs:
           }
           $build.WaitForExit()
           if ($build.ExitCode) { exit $build.ExitCode }
-          python ui28/tests/test_contract.py stage-glass/core/Observer.CoreHost.exe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python ui28/package.py stage-glass package-glass
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify the SHA-256 and test IPC against the provider inside the actual EXE
+        shell: pwsh
+        run: |
+          python ui28/tests/verify_package.py package-glass/Observer28.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
@@ -85,6 +104,7 @@ jobs:
           - {os: windows-latest, scenario: application}
           - {os: windows-11-arm, scenario: application}
           - {os: windows-latest, scenario: widgets}
+          - {os: windows-latest, scenario: widgets-qt125}
           - {os: windows-11-arm, scenario: widgets}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
@@ -116,6 +136,11 @@ jobs:
       - name: Desktop widget drag, cancel, menus and restart
         if: matrix.scenario == 'widgets'
         run: python ui28/tests/test_widgets.py portable/Observer28.exe ${{ matrix.os == 'windows-11-arm' && '--125' || '' }}
+      - name: Desktop widget input on x64 at 1.25 Qt scale (system DPI remains 96)
+        if: matrix.scenario == 'widgets-qt125'
+        env:
+          QT_SCALE_FACTOR: '1.25'
+        run: python ui28/tests/test_widgets.py portable/Observer28.exe --qt125
       - uses: actions/upload-artifact@v4
         if: always()
         with:

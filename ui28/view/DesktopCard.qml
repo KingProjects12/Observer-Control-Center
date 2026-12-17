@@ -42,11 +42,43 @@ Window {
     MouseArea {
         id: grab
         anchors.fill: parent
+        focus: true
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Pane
+        Accessible.name: win.name
+        Accessible.description: qsTr("Стрелки для перемещения, Enter для сохранения, Esc для отмены.")
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         preventStealing: true
         cursorShape: win.card.locked ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         Keys.onEscapePressed:event=>{
             if (win.desk.active===win) { win.desk.end(false); event.accepted=true }
+        }
+        Keys.onPressed:e=>{
+            if (grab.pressed || menu.visible || alpha.visible || sizeMenu.visible) return
+            if (e.key===Qt.Key_Menu || (e.key===Qt.Key_F10 && (e.modifiers & Qt.ShiftModifier))) {
+                if (win.desk.active===win) win.desk.end(false)
+                menu.popup(grab,18,18)
+                e.accepted=true
+                return
+            }
+            if (win.desk.active===win && (e.key===Qt.Key_Return || e.key===Qt.Key_Enter)) {
+                win.desk.end(true)
+                e.accepted=true
+                return
+            }
+            if (win.card.locked || !core.online || e.modifiers!==Qt.NoModifier) return
+            const dx=e.key===Qt.Key_Right ? 1 : e.key===Qt.Key_Left ? -1 : 0
+            const dy=e.key===Qt.Key_Down ? 1 : e.key===Qt.Key_Up ? -1 : 0
+            if (!dx && !dy) return
+            if (win.desk.active!==win) win.desk.begin(win,Qt.point(win.x,win.y))
+            win.desk.move(Qt.point(win.x+dx*win.desk.step,win.y+dy*win.desk.step))
+            e.accepted=true
+        }
+        // A newly mapped transparent guide can cause a transient focus transition.
+        // Only abandon a keyboard move if focus really left the card.
+        onActiveFocusChanged: if (!activeFocus && !pressed && win.desk.active===win) Qt.callLater(cancelIfBlurred)
+        function cancelIfBlurred() {
+            if (!activeFocus && !pressed && win.desk.active===win) win.desk.end(false)
         }
         onPressed: e => {
             if (e.button!==Qt.LeftButton || menu.visible || alpha.visible || sizeMenu.visible) return
