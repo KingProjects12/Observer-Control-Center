@@ -157,15 +157,40 @@ def covered_arm_display(rect):
     click("Ещё")
     click("Виджеты рабочего стола")
     wait(lambda:window("Observer 2.8 — Виджеты рабочего стола"),"desktop editor page")
+    # Query the Qt window directly, as in the workspace test. Enumerating all
+    # desktop descendants through a foreground OOBE surface misses static text.
+    from pywinauto.uia_defines import IUIA
+    uia=IUIA().iuia
+    root=uia.ElementFromHandle(main.handle)
+    def text_count(name):
+        condition=uia.CreateAndCondition(uia.CreatePropertyCondition(30005,name),
+                                         uia.CreatePropertyCondition(30003,50020))
+        return root.FindAll(4,condition).Length
+    def count_label(n):
+        return root.FindFirst(4,uia.CreatePropertyCondition(30005,f"Размещено карточек: {n}"))
+    def live_cards(routers,traffic):
+        titles=[w.window_text() for w in ui.windows(process=main.process_id()) if w.is_visible()]
+        return titles.count("Observer · Роутеры")==routers and titles.count("Observer · Трафик")==traffic
+    wait(lambda:count_label(2) and live_cards(1,1),"two saved desktop cards before editing")
     click("Изменить раскладку")
+    wait(lambda:text_count("Трафик")==1 and live_cards(0,0),"two-card draft opened")
+    initial=text_count("Роутеры")
+    assert initial>=1
     click("Очистить")
-    click("Отмена")
-    wait(lambda:menu_item("Размещено карточек: 2"),"discard restored both cards")
+    wait(lambda:text_count("Трафик")==0 and text_count("Роутеры")==initial-1,"only the draft cleared")
     assert layout.read_bytes()==legacy
+    click("Отмена")
+    wait(lambda:count_label(2) and live_cards(1,1),"discard restored both cards")
+    restored_rect=window("Observer · Роутеры").rectangle()
+    assert all(abs(getattr(restored_rect,k)-getattr(rect,k))<3 for k in ("left","top","right","bottom"))
+    assert layout.read_bytes()==legacy
+    print("PASS draft cleared, discard restored both actual desktop windows and unchanged layout",flush=True)
     click("Изменить раскладку")
+    wait(lambda:text_count("Трафик")==1 and live_cards(0,0),"second draft opened")
     click("Добавить виджет")
+    wait(lambda:text_count("Роутеры")==initial+1,"additional router tile visible in draft")
     click("Готово")
-    wait(lambda:menu_item("Размещено карточек: 3"),"saved third card")
+    wait(lambda:count_label(3) and live_cards(2,1),"saved third card")
     assert (profile/"widgets.json.v1.bak").read_bytes()==legacy
     assert len(json.loads(layout.read_bytes())["Widgets"])==3
     assert current()["Appearance"]["Opacity"]==85 and position()==(0,0)
@@ -245,6 +270,8 @@ assert proc.returncode==0
 proc,main,card=start()
 try:
     if not physical:
+        wait(lambda:sum(w.window_text()=="Observer · Роутеры" for w in ui.windows(process=main.process_id()))==2,
+             "both router cards after restart")
         cards=wait(lambda:[w for w in ui.windows(process=main.process_id()) if w.window_text()=="Observer · Роутеры"
                            and abs(w.rectangle().left-before.left)<3 and abs(w.rectangle().top-before.top)<3],
                    "original widget after restart at 125%")
