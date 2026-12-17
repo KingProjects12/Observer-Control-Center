@@ -216,7 +216,7 @@ public partial class MainWindow
         string? failure = null;
         try
         {
-            await Task.Run(() => CopyReport(file, destination, progress, cts.Token));
+            await Task.Run(() => DashboardCsvExport.CopyReport(file, destination, progress, cts.Token));
             _lastExportedCsv = destination;
             CsvReceiptText.Text = T("Last saved CSV: ", "Последний сохранённый CSV: ") + Path.GetFileName(destination);
             CsvReceiptText.ToolTip = destination;
@@ -256,31 +256,6 @@ public partial class MainWindow
     [DllImport("shell32.dll", ExactSpelling = true)]
     private static extern int SHOpenFolderAndSelectItems(IntPtr item, uint count, IntPtr children, uint flags);
 
-    private static void CopyReport(string source, string destination, IProgress<int> progress, CancellationToken token)
-    {
-        string stage = Path.Combine(Path.GetDirectoryName(destination)!, Path.GetRandomFileName());
-        using var input = File.OpenRead(source);
-        var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        try
-        {
-            using (output)
-            {
-                long total = input.Length;
-                byte[] buffer = new byte[128 * 1024];
-                int last = -1, count;
-                while ((count = input.Read(buffer)) != 0)
-                {
-                    token.ThrowIfCancellationRequested();
-                    output.Write(buffer, 0, count);
-                    int percent = (int)(100d * input.Position / total);
-                    if (percent != last) { progress.Report(percent); last = percent; }
-                }
-            }
-            token.ThrowIfCancellationRequested();
-            File.Move(stage, destination, overwrite:true);
-        }
-        finally { File.Delete(stage); }
-    }
     private void SettingsMenu_Click(object sender,RoutedEventArgs e)
     {
         var menu=new ContextMenu{PlacementTarget=(UIElement)sender,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};

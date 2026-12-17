@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <AssemblyName>Observer.CoreHost</AssemblyName>
+    <Version>2.8.0-preview.1</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../LegacyCollector/*.cs" Exclude="../../LegacyCollector/LegacyCollectorWindow.cs;../../LegacyCollector/LegacyMainWindow.cs"/>
+    <Compile Include="../../Services/ReportLocator.cs"/>
+    <Compile Include="../../Services/CsvTableReader.cs"/>
+    <Compile Include="../../Services/UiText.cs"/>
+    <Compile Include="../../Models/TrafficDevice.cs"/>
+    <Compile Include="../../Widgets/WidgetLayout.cs"/>
+    <Compile Include="../../Services/ThemeCatalog.cs"/>
+    <Compile Include="../../Services/GitHubReleaseClient.cs"/>
+    <Compile Include="../../Services/ReleaseVersion.cs"/>
+    <Compile Include="../../Services/UpdateInstaller.cs"/>
+    <Compile Include="../../Services/UpdateSettingsStore.cs"/>
+    <Compile Include="../../Services/RouterHealthProbe.cs"/>
+    <AssemblyMetadata Include="ObserverUpdateRepo" Value="KingProjects12/Observer-Control-Center"/>
+    <Compile Include="../../Services/DashboardCsvExport.cs"/>
+    <EmbeddedResource Include="../../LegacyCollector/Assets/TrafficNetworkAnalyticsTemplate.xlsx" LogicalName="TrafficNetworkAnalyticsTemplate.xlsx"/>
+  </ItemGroup>
+</Project>
