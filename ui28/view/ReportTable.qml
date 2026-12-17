@@ -33,7 +33,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth:true
         Label {text:root.label; color:"#edf3f7";font.pixelSize:17;font.bold:true}
-        TextField {id:search; Layout.fillWidth:true; placeholderText:"Поиск по таблице";Accessible.name:placeholderText; selectByMouse:true; onTextEdited:root.reset()}
+        TextField {id:search; Layout.fillWidth:true; placeholderText:qsTr("Поиск по таблице");Accessible.name:placeholderText; selectByMouse:true; onTextEdited:root.reset()}
     }
     Flickable {
         id: sheet
@@ -59,13 +59,13 @@ ColumnLayout {
                 }
             }
         }
-        Label {visible:root.pageData.total===0;anchors.centerIn:parent;text:"Нет строк для выбранного фильтра";color:"#aac1cd"}
+        Label {visible:root.pageData.total===0;anchors.centerIn:parent;text:qsTr("Нет строк для выбранного фильтра");color:"#aac1cd"}
     }
     RowLayout {
-        Label {Layout.fillWidth:true;text:root.pageData.total ? (root.offset+1)+"–"+Math.min(root.offset+25,root.pageData.total)+" / "+root.pageData.total : "0 строк";color:"#c6dce4"}
-        Button {text:"Столбцы ←";visible:root.pageData.columnCount>10;enabled:root.column>0;onClicked:{root.column=Math.max(0,root.column-10);root.refresh()}}
-        Button {text:"Столбцы →";visible:root.pageData.columnCount>10;enabled:root.column+10<root.pageData.columnCount;onClicked:{root.column+=10;root.refresh()}}
-        Button {text:"Назад";enabled:root.offset>0;onClicked:{root.offset-=25;root.refresh()}}
-        Button {text:"Далее";enabled:root.offset+25<(root.pageData.total||0);onClicked:{root.offset+=25;root.refresh()}}
+        Label {Layout.fillWidth:true;text:root.pageData.total ? (root.offset+1)+"–"+Math.min(root.offset+25,root.pageData.total)+" / "+root.pageData.total : qsTr("0 строк");color:"#c6dce4"}
+        Button {text:qsTr("Столбцы ←");visible:root.pageData.columnCount>10;enabled:root.column>0;onClicked:{root.column=Math.max(0,root.column-10);root.refresh()}}
+        Button {text:qsTr("Столбцы →");visible:root.pageData.columnCount>10;enabled:root.column+10<root.pageData.columnCount;onClicked:{root.column+=10;root.refresh()}}
+        Button {text:qsTr("Назад");enabled:root.offset>0;onClicked:{root.offset-=25;root.refresh()}}
+        Button {text:qsTr("Далее");enabled:root.offset+25<(root.pageData.total||0);onClicked:{root.offset+=25;root.refresh()}}
     }
 }

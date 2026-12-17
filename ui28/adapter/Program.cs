@@ -1,3 +1,4 @@
+using Observer.ControlCenter.Services;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json;
@@ -49,7 +50,7 @@ internal static class Program
             var id=hello["id"]?.GetValue<string>();
             if(hello["command"]?.GetValue<string>()!="hello" || hello["version"]?.GetValue<int>()!=1 || !Guid.TryParse(id,out _))
             {
-                await Protocol.Write(pipe,new {id,error=new {code="version",message="Требуется IPC v1."}},token);
+                await Protocol.Write(pipe,new {id,error=new {code="version",message=UiText.T("IPC v1 is required.","Требуется IPC v1.")}},token);
                 return;
             }
             await Protocol.Write(pipe,new {id,version=1,capabilities=Workspace.Commands,snapshot=ws.Snapshot()},token);
@@ -66,7 +67,7 @@ internal static class Program
                     string command=req["command"]?.GetValue<string>()??"";
                     if (req["version"]?.GetValue<int>() != 1)
                     {
-                        await Protocol.Write(pipe,new {id=requestId,error=new {code="version",message="Требуется IPC v1."}},token);
+                        await Protocol.Write(pipe,new {id=requestId,error=new {code="version",message=UiText.T("IPC v1 is required.","Требуется IPC v1.")}},token);
                         return;
                     }
                     bool effect=command is not ("snapshot" or "reports.refresh" or "table.page" or "widgets.target" or "widgets.refresh");
@@ -76,12 +77,12 @@ internal static class Program
                     if(seen.TryGetValue(key,out var prior))
                         reply = CryptographicOperations.FixedTimeEquals(fingerprint,prior.Fingerprint)
                             ? prior.Reply
-                            : new {id=requestId,error=new {code="conflict",message="Идентификатор уже использован для другой команды."}};
+                            : new {id=requestId,error=new {code="conflict",message=UiText.T("That request ID was already used for a different action.","Идентификатор уже использован для другой команды.")}};
                     else
                     {
                         try
                         {
-                            if(req["data"] is not JsonObject data) throw new ArgumentException("Ожидается объект data.");
+                            if(req["data"] is not JsonObject data) throw new ArgumentException(UiText.T("Expected a data object.","Ожидается объект data."));
                             reply=new {id=requestId,result=ws.Execute(command,data)};
                         }
                         catch(Exception ex)

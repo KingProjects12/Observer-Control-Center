@@ -12,20 +12,20 @@ ColumnLayout {
     signal saveFile()
     RowLayout {
         Layout.fillWidth:true
-        Button {text:"Выбрать TOP CSV";enabled:core.online&&!root.main.busy;onClicked:root.selectFile()}
-        Button {text:"Собрать трафик";onClicked:root.main.navigate(4)}
-        Button {text:"Сохранить CSV";enabled:core.online&&!root.main.busy&&!!root.readings.trafficFile;onClicked:root.saveFile()}
+        Button {text:qsTr("Выбрать TOP CSV");enabled:core.online&&!root.main.busy;onClicked:root.selectFile()}
+        Button {text:qsTr("Собрать трафик");onClicked:root.main.navigate(4)}
+        Button {text:qsTr("Сохранить CSV");enabled:core.online&&!root.main.busy&&!!root.readings.trafficFile;onClicked:root.saveFile()}
         Item {Layout.fillWidth:true}
-        Button {text:root.chart?"Таблица":"Диаграмма";enabled:!!root.bars.length;onClicked:root.chart=!root.chart}
+        Button {text:root.chart?qsTr("Таблица"):qsTr("Диаграмма");enabled:!!root.bars.length;onClicked:root.chart=!root.chart}
     }
     MetricStrip {
         visible:!!root.readings.trafficFile
         Layout.fillWidth:true
         accent:root.main.theme.accent||"#9fe7d2"
-        items:[{label:"Устройства",value:root.readings.deviceCount},{label:"Активные",value:root.readings.activeDevices},
-            {label:"Объём",value:root.readings.trafficTotal},{label:"Период",value:root.readings.trafficWindow||"—"}]
+        items:[{label:qsTr("Устройства"),value:root.readings.deviceCount},{label:qsTr("Активные"),value:root.readings.activeDevices},
+            {label:qsTr("Объём"),value:root.readings.trafficTotal},{label:qsTr("Период"),value:root.readings.trafficWindow||"—"}]
     }
-    ReportTable {visible:!root.chart; Layout.fillWidth:true;Layout.fillHeight:true;view:"traffic";label:"Трафик"}
+    ReportTable {visible:!root.chart; Layout.fillWidth:true;Layout.fillHeight:true;view:"traffic";label:qsTr("Трафик")}
     ListView {
         Layout.fillWidth:true
         Layout.fillHeight:true
@@ -51,7 +51,7 @@ ColumnLayout {
     Label {
         Layout.fillWidth:true
         wrapMode:Text.Wrap
-        text:"Показан объём за период. Локальный и VPN-трафик могут учитываться частично."
+        text:qsTr("Показан объём за период. Локальный и VPN-трафик могут учитываться частично.")
         color:"#b3cbd6"
         font.pixelSize:12
     }

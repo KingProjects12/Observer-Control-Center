@@ -25,10 +25,10 @@ ScrollView {
             visible:page.mode==="appearance"
             Layout.fillWidth:true
             spacing:13
-            Label {text:"Внешний вид";font.pixelSize:20;font.bold:true}
+            Label {text:qsTr("Внешний вид");font.pixelSize:20;font.bold:true}
             RowLayout {
-                Label {text:"Тема"}
-                ComboBox {id:presets; model:page.themes; textRole:"name";Layout.preferredWidth:260;Accessible.name:"Тема оформления"}
+                Label {text:qsTr("Тема")}
+                ComboBox {id:presets; model:page.themes; textRole:"name";Layout.preferredWidth:260;Accessible.name:qsTr("Тема оформления")}
             }
             Rectangle {
                 color:page.chosen.bg||"#152533";radius:14
@@ -43,28 +43,28 @@ ScrollView {
                     Label {anchors.centerIn:parent;color:page.chosen.accent||"#9cead7";text:page.chosen.name||"";font.bold:true}
                 }
             }
-            CheckBox {id:snow;visible:!!page.chosen.snow;text:"Снег в зимней теме"}
+            CheckBox {id:snow;visible:!!page.chosen.snow;text:qsTr("Снег в зимней теме")}
             RowLayout {
-                Label {text:"Язык"}
-                ComboBox {id:languages;model:["Русский","English"];Accessible.name:"Язык интерфейса"}
+                Label {text:qsTr("Язык")}
+                ComboBox {id:languages;model:["Русский","English"];Accessible.name:qsTr("Язык интерфейса")}
             }
             RowLayout {
-                Button {text:"Применить";enabled:core.online&&!page.main.busy && !!page.chosen.id
+                Button {text:qsTr("Применить");enabled:core.online&&!page.main.busy && !!page.chosen.id
                     onClicked:core.command("settings.save",{theme:page.chosen.id,language:languages.currentIndex===1?"en":"ru",snow:snow.checked})}
-                Button {text:"Вернуть сохранённые";onClicked:page.reset()}
+                Button {text:qsTr("Вернуть сохранённые");onClicked:page.reset()}
             }
-            Button {text:"Виджеты рабочего стола";onClicked:page.main.navigate(8)}
+            Button {text:qsTr("Виджеты рабочего стола");onClicked:page.main.navigate(8)}
         }
         ColumnLayout {
             visible:page.mode==="updates"
             Layout.fillWidth:true
             spacing:12
             Label {text:"Observer "+(core.state.version||"2.8");font.pixelSize:22;font.bold:true}
-            Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:"Тестовая сборка. Проверка вручную доступна для официальных выпусков. Установка обновлений отключена."}
+            Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:qsTr("Тестовая сборка. Проверка вручную доступна для официальных выпусков. Установка обновлений отключена.")}
             Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:core.state.updateStatus||"";color:"#a1ebce"}
             RowLayout {
-                Button {text:"Проверить обновления";enabled:core.online&&!page.main.busy;onClicked:core.command("updates.check",{})}
-                Button {text:"Открыть GitHub Releases";onClicked:Qt.openUrlExternally("https://github.com/KingProjects12/Observer-Control-Center/releases")}
+                Button {text:qsTr("Проверить обновления");enabled:core.online&&!page.main.busy;onClicked:core.command("updates.check",{})}
+                Button {text:qsTr("Открыть GitHub Releases");onClicked:Qt.openUrlExternally("https://github.com/KingProjects12/Observer-Control-Center/releases")}
             }
             Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:core.state.releaseNotes||"";textFormat:Text.PlainText}
         }
@@ -74,12 +74,12 @@ ScrollView {
             spacing:10
             Repeater {
                 model:[
-                    {section:4,text:"Вставьте адреса управляемых роутеров. Для TOP трафика и проверки TCP выберите один адрес. VPN использует существующий маршрут."},
-                    {section:2,text:"Задайте IPv4-сети в формате CIDR через запятую. У сбора NAT и анализа CSV отдельные фильтры. Пустое поле оставляет все назначения."},
-                    {section:5,text:"Загрузите файл в разделе «Отчёты». Поиск по таблице найдёт адрес, порт, имя или протокол."},
-                    {section:6,text:"Выберите CSV первого периода и более поздние файлы для сравнения. Проверка TCP доступна для наблюдавшихся назначений в одной частной сети /24–/32."},
-                    {section:1,text:"Сохраните копию исходного CSV или выгрузите результаты анализа вместе с книгой Excel. «Показать в папке» выделяет сохранённый результат."},
-                    {section:8,text:"Откройте редактор, выберите размер и добавьте карточку. После сохранения тяните её прямо на рабочем столе. Esc отменяет перенос. Правая кнопка открывает параметры."}
+                    {section:4,text:qsTr("Вставьте адреса управляемых роутеров. Для TOP трафика и проверки TCP выберите один адрес. VPN использует существующий маршрут.")},
+                    {section:2,text:qsTr("Задайте IPv4-сети в формате CIDR через запятую. У сбора NAT и анализа CSV отдельные фильтры. Пустое поле оставляет все назначения.")},
+                    {section:5,text:qsTr("Загрузите файл в разделе «Отчёты». Поиск по таблице найдёт адрес, порт, имя или протокол.")},
+                    {section:6,text:qsTr("Выберите CSV первого периода и более поздние файлы для сравнения. Проверка TCP доступна для наблюдавшихся назначений в одной частной сети /24–/32.")},
+                    {section:1,text:qsTr("Сохраните копию исходного CSV или выгрузите результаты анализа вместе с книгой Excel. «Показать в папке» выделяет сохранённый результат.")},
+                    {section:8,text:qsTr("Откройте редактор, выберите размер и добавьте карточку. После сохранения тяните её прямо на рабочем столе. Esc отменяет перенос. Правая кнопка открывает параметры.")}
                 ]
                 RowLayout {
                     required property var modelData

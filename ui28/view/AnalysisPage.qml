@@ -13,19 +13,19 @@ ColumnLayout {
     readonly property bool ready:core.online && op.state!=="running"
     Flow {
         Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
-        Button {text:"Выбрать CSV…";enabled:root.ready;onClicked:{root.choosingLater=false;files.open()}}
-        Button {text:"Поздний период…";enabled:root.ready;onClicked:{root.choosingLater=true;files.open()}}
-        Button {text:"Анализировать";enabled:root.ready && (root.first.length || !!core.state.source)
+        Button {text:qsTr("Выбрать CSV…");enabled:root.ready;onClicked:{root.choosingLater=false;files.open()}}
+        Button {text:qsTr("Поздний период…");enabled:root.ready;onClicked:{root.choosingLater=true;files.open()}}
+        Button {text:qsTr("Анализировать");enabled:root.ready && (root.first.length || !!core.state.source)
             onClicked:core.command("analysis.run",{files:root.first.length ? root.first : [core.state.source]})}
-        Button {text:"Сравнить";enabled:root.ready && root.first.length>0 && root.second.length>0
+        Button {text:qsTr("Сравнить");enabled:root.ready && root.first.length>0 && root.second.length>0
             onClicked:core.command("analysis.compare",{files:root.first,later:root.second})}
-        Button {text:"Проверить наблюдавшиеся TCP";enabled:root.ready && !!root.summary.canCheckTcp;onClicked:tcp.open()}
+        Button {text:qsTr("Проверить наблюдавшиеся TCP");enabled:root.ready && !!root.summary.canCheckTcp;onClicked:tcp.open()}
     }
-    Label {Layout.fillWidth:true;text:"Ранний период: "+(first.length?first.map(p=>p.split(/[\\/]/).pop()).join(", "):(core.state.source || "не выбран"))+
-        (second.length?"  ·  Поздний: "+second.map(p=>p.split(/[\\/]/).pop()).join(", "):"");elide:Text.ElideMiddle}
+    Label {Layout.fillWidth:true;text:qsTr("Ранний период: ")+(first.length?first.map(p=>p.split(/[\\/]/).pop()).join(", "):(core.state.source || qsTr("не выбран")))+
+        (second.length?qsTr("  ·  Поздний: ")+second.map(p=>p.split(/[\\/]/).pop()).join(", "):"");elide:Text.ElideMiddle}
     RowLayout {
-        ComboBox{id:mode;model:["Назначения","Источники","Изменения","Изменения источников","Проверка файлов","Только TCP"]}
-        Label {Layout.fillWidth:true;text:root.summary.destinations!==undefined ? "Назначений: "+root.summary.destinations+" · Источников: "+root.summary.sources : "Анализ ещё не выполнен";elide:Text.ElideRight}
+        ComboBox{id:mode;model:[qsTr("Назначения"),qsTr("Источники"),qsTr("Изменения"),qsTr("Изменения источников"),qsTr("Проверка файлов"),qsTr("Только TCP")]}
+        Label {Layout.fillWidth:true;text:root.summary.destinations!==undefined ? qsTr("Назначений: ")+root.summary.destinations+qsTr(" · Источников: ")+root.summary.sources : qsTr("Анализ ещё не выполнен");elide:Text.ElideRight}
     }
     ReportTable {Layout.fillWidth:true;Layout.fillHeight:true;view:["endpoints","sources","changes","sourceChanges","audit","tcp"][mode.currentIndex]}
     FileDialog {
@@ -37,8 +37,9 @@ ColumnLayout {
         }
     }
     Dialog {
-        id:tcp; modal:true;anchors.centerIn:Overlay.overlay;title:"Проверить наблюдавшиеся назначения?"
+        id:tcp; modal:true;anchors.centerIn:Overlay.overlay;title:qsTr("Проверить наблюдавшиеся назначения?")
+        implicitWidth:Math.min(root.width,456)
         standardButtons:Dialog.Yes | Dialog.No;onAccepted:core.command("analysis.tcp",{confirmed:true})
-        Label {text:"Проверяются только наблюдавшиеся TCP-порты в выбранной частной сети.";wrapMode:Text.Wrap}
+        Label {text:qsTr("Проверяются только наблюдавшиеся TCP-порты в выбранной частной сети.");wrapMode:Text.Wrap}
     }
 }

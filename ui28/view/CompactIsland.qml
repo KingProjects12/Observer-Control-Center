@@ -7,10 +7,11 @@ Window {
     id:win
     required property var main
     property bool details:false
+    property bool temporary:false
     property var work:core.workArea()
     readonly property bool showRouters:((core.state.layout||{}).island||{}).Routers!==false
     readonly property bool showProgress:main.exporting
-    title:"Observer · Мини-островок"
+    title:qsTr("Observer · Мини-островок")
     flags:Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.NoDropShadowWindowHint
     transientParent:null
     visible:false
@@ -19,7 +20,12 @@ Window {
     height:details?134:62
     x:work.x+Math.max(0,Math.min((work.width-405)/2,work.width-width))
     y:work.y+8
-    function openIsland() {
+    function syncExport() {
+        if (main.exporting && main.visible && !visible) openIsland(true)
+        else if (!main.exporting && temporary) {temporary=false;hide()}
+    }
+    function openIsland(onlyExport) {
+        temporary=onlyExport
         work=core.workArea(main)
         details=false
         core.showPassive(win)
@@ -34,8 +40,8 @@ Window {
             id:restore
             x:8;y:6
             width:330;height:49
-            text:core.online?(win.showRouters?win.main.routerLabel:"Observer"):"Связь с ядром прервана"
-            Accessible.name:"Вернуть Observer"
+            text:core.online?win.main.islandLabel:qsTr("Связь с ядром прервана")
+            Accessible.name:qsTr("Вернуть Observer")
             Accessible.description:text
             contentItem:Label {
                 text:restore.text
@@ -52,7 +58,7 @@ Window {
         Button {
             x:345;y:8;width:50;height:46
             text:win.details?"−":"+"
-            Accessible.name:"Подробности островка"
+            Accessible.name:qsTr("Подробности островка")
             onClicked:win.details=!win.details
         }
         Label {
@@ -67,7 +73,7 @@ Window {
         Button {
             visible:win.details && win.main.busy
             x:280;y:65;width:110
-            text:"Остановить"
+            text:qsTr("Остановить")
             onClicked:core.command("operation.cancel",{operationId:win.main.op.id})
         }
     }
@@ -77,7 +83,12 @@ Window {
         tint:"#f41d4051"
         Label {
             anchors.centerIn:parent
-            text:(win.main.op.stage||"Экспорт")+(win.main.op.total?" "+win.main.op.done+"/"+win.main.op.total:"…")
+            text:win.main.exportText
+            Accessible.name:qsTr("Статус экспорта")
+            Accessible.description:text
+            textFormat:Text.PlainText
+            maximumLineCount:2
+            elide:Text.ElideRight
             color:"#c2f6ec"
             wrapMode:Text.Wrap
             width:105

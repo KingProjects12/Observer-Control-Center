@@ -17,7 +17,7 @@ internal sealed partial class Workspace
 
     private static string[] Files(JsonObject args,string key)
     {
-        if (args[key] is not JsonArray list || list.Count is 0 or >100) throw new ArgumentException("Выберите от 1 до 100 CSV.");
+        if (args[key] is not JsonArray list || list.Count is 0 or >100) throw new ArgumentException(UiText.T("Select 1–100 CSV files.","Выберите от 1 до 100 CSV."));
         return list.Select(node => LocalCsv(node?.GetValue<string>() ?? "")).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
@@ -25,7 +25,7 @@ internal sealed partial class Workspace
     {
         var value = AccessAnalyzer.Analyze(files,networks,ct);
         if (value.Audit.All(a => a.Result.StartsWith("ERROR",StringComparison.Ordinal)))
-            throw new InvalidDataException(value.Audit.FirstOrDefault()?.Result ?? "Нет исходных данных.");
+            throw new InvalidDataException(value.Audit.FirstOrDefault()?.Result ?? UiText.T("No input data.","Нет исходных данных."));
         return value;
     }
 
@@ -56,11 +56,11 @@ internal sealed partial class Workspace
             analysisResult=null;
             receipt=null;
             return Start(command,(ct,progress) => {
-                progress("Анализ CSV",0,0);
+                progress(UiText.T("Analyzing CSV","Анализ CSV"),0,0);
                 var combined=AnalyzeFiles(first.Concat(second).ToArray(),networks,ct);
                 if (second.Length > 0)
                 {
-                    progress("Сравнение периодов",0,0);
+                    progress(UiText.T("Comparing periods","Сравнение периодов"),0,0);
                     AccessAnalyzer.Compare(combined,AnalyzeFiles(first,networks,ct),AnalyzeFiles(second,networks,ct));
                 }
                 lock(gate) { SelectSource(first[0],true); analysisResult=combined; }
@@ -69,9 +69,9 @@ internal sealed partial class Workspace
         }
         if (command=="analysis.tcp")
         {
-            var result=analysisResult ?? throw new InvalidOperationException("Сначала выполните анализ CSV.");
-            if (args["confirmed"]?.GetValue<bool>() != true) throw new ArgumentException("Подтвердите проверку наблюдавшихся TCP-назначений.");
-            if (!NetworkFilters.Parse(result.Target).SupportsTcpCheck) throw new InvalidOperationException("Укажите одну сеть /24–/32.");
+            var result=analysisResult ?? throw new InvalidOperationException(UiText.T("Analyze a CSV first.","Сначала выполните анализ CSV."));
+            if (args["confirmed"]?.GetValue<bool>() != true) throw new ArgumentException(UiText.T("Confirm the test of observed TCP destinations.","Подтвердите проверку наблюдавшихся TCP-назначений."));
+            if (!NetworkFilters.Parse(result.Target).SupportsTcpCheck) throw new InvalidOperationException(UiText.T("Specify a single /24–/32 network.","Укажите одну сеть /24–/32."));
             return Start(command,(ct,progress) => {
                 AccessAnalyzer.CheckTcp(result,ct,text=>progress(text,0,0)).GetAwaiter().GetResult();
                 return null;
@@ -93,19 +93,19 @@ internal sealed partial class Workspace
             });
         }
         if (command is not ("collection.nat" or "collection.retry" or "collection.traffic" or "router.probe"))
-            throw new NotSupportedException("Неизвестная команда.");
+            throw new NotSupportedException(UiText.T("Unknown command.","Неизвестная команда."));
         return Collect(command,args);
     }
 
     private object Collect(string command,JsonObject data)
     {
         bool https=data["https"]?.GetValue<bool>() ?? true, vpn=data["vpn"]?.GetValue<bool>() ?? true;
-        var prior=command=="collection.retry" ? lastBatch ?? throw new InvalidOperationException("Нет предыдущего сбора.") : null;
+        var prior=command=="collection.retry" ? lastBatch ?? throw new InvalidOperationException(UiText.T("No previous collection.","Нет предыдущего сбора.")) : null;
         string[] routers=prior==null ? BatchNatCollector.ParseAddresses(ReadArg(data,"addresses"),https,vpn || command=="router.probe")
             : prior.Statuses.Where(row=>row.Status!="COMPLETE").Select(row=>row.Router).ToArray();
-        if (routers.Length==0) throw new InvalidOperationException("Все роутеры завершили сбор.");
+        if (routers.Length==0) throw new InvalidOperationException(UiText.T("All routers have finished.","Все роутеры завершили сбор."));
         if ((command is "collection.traffic" or "router.probe") && routers.Length!=1)
-            throw new ArgumentException("Для этого действия выберите один роутер.");
+            throw new ArgumentException(UiText.T("Select one router for this action.","Для этого действия выберите один роутер."));
         if (vpn || command=="router.probe")
             foreach (var router in routers) RemoteVpn.RequirePrivateTarget(Engine.ParseRouterUri(router,https));
         if (command=="router.probe")
@@ -125,28 +125,28 @@ internal sealed partial class Workspace
             });
         }
         if (!https && data["allowHttp"]?.GetValue<bool>()!=true)
-            throw new InvalidOperationException("Подтвердите передачу по HTTP в доверенной сети.");
+            throw new InvalidOperationException(UiText.T("Confirm HTTP over a trusted network.","Подтвердите передачу по HTTP в доверенной сети."));
         string login=ReadArg(data,"user").Trim(), password=ReadArg(data,"password");
         var overrides=new Dictionary<string,(string User,string Secret)>(StringComparer.OrdinalIgnoreCase);
         if (data["credentials"] is JsonArray credentials)
         {
-            if (credentials.Count>100) throw new ArgumentException("Слишком много учётных записей.");
+            if (credentials.Count>100) throw new ArgumentException(UiText.T("Too many credentials.","Слишком много учётных записей."));
             foreach (var entry in credentials.OfType<JsonObject>())
             {
                 string address=ReadArg(entry,"router");
                 if (!routers.Contains(address,StringComparer.OrdinalIgnoreCase)) continue;
                 var user=ReadArg(entry,"user").Trim(); var secret=ReadArg(entry,"password");
-                if (user.Length==0 || secret.Length==0) throw new ArgumentException("Введите логин и пароль роутера.");
+                if (user.Length==0 || secret.Length==0) throw new ArgumentException(UiText.T("Enter the router username and password.","Введите логин и пароль роутера."));
                 overrides[address]=(user,secret);
             }
         }
         if ((login.Length==0 || password.Length==0) && routers.Any(address=>!overrides.ContainsKey(address)))
-            throw new ArgumentException("Введите логин и пароль.");
+            throw new ArgumentException(UiText.T("Enter a username and password.","Введите логин и пароль."));
         var samples=data["samples"]?.GetValue<int>() ?? 3; var interval=data["interval"]?.GetValue<int>() ?? 5;
         var period=data["period"]?.GetValue<int>() ?? 0;
-        if (samples is <1 or >12 || interval is <1 or >60 || period is <0 or >3) throw new ArgumentException("Недопустимый период или интервал.");
+        if (samples is <1 or >12 || interval is <1 or >60 || period is <0 or >3) throw new ArgumentException(UiText.T("Invalid period or interval.","Недопустимый период или интервал."));
         var target=natFilter;
-        if (prior!=null && prior.Target!=NetworkFilters.Parse(target).Text) throw new InvalidOperationException("Для повтора укажите исходные фильтры.");
+        if (prior!=null && prior.Target!=NetworkFilters.Parse(target).Text) throw new InvalidOperationException(UiText.T("Use the original filters to retry.","Для повтора укажите исходные фильтры."));
         (string User,string Secret) Credentials(string address) => overrides.TryGetValue(address,out var pair)?pair:(login,password);
         return Start(command,(ct,progress) => {
             // The services retain their own diagnostics; never record credentials or raw authentication replies here.
@@ -162,7 +162,7 @@ internal sealed partial class Workspace
                     var user=Credentials(routers[0]);
                     var result=TrafficMonitor.Run(routers[0],user.User,user.Secret,https,vpn,period,ct,LogProgress);
                     lock(gate) { LoadTraffic(result.Csv); trafficSelected=true; reportFile=File.Exists(result.Excel)?result.Excel:result.Csv; }
-                    return File.Exists(result.Excel) ? null : "Сохранён CSV. Книга Excel недоступна.";
+                    return File.Exists(result.Excel) ? null : UiText.T("CSV saved. The Excel workbook is unavailable.","Сохранён CSV. Книга Excel недоступна.");
                 }
                 Engine.SetTargetSubnet(target);
                 BeginRouterStatus(routers,prior);
@@ -173,7 +173,7 @@ internal sealed partial class Workspace
                     },prior);
                 lock(gate) FinishBatch(batch);
                 ct.ThrowIfCancellationRequested();
-                return batch.Complete==batch.Statuses.Length?null:$"Завершено {batch.Complete} из {batch.Statuses.Length}.";
+                return batch.Complete==batch.Statuses.Length?null:UiText.T($"Completed {batch.Complete} of {batch.Statuses.Length}.",$"Завершено {batch.Complete} из {batch.Statuses.Length}.");
             }
             finally { overrides.Clear(); password=""; }
         });
@@ -209,7 +209,7 @@ internal sealed partial class Workspace
         else
         {
             var a=analysisResult;
-            if (running!=null && activity?.command=="analysis.tcp") throw new InvalidOperationException("Проверка ещё выполняется.");
+            if (running!=null && activity?.command=="analysis.tcp") throw new InvalidOperationException(UiText.T("A check is still running.","Проверка ещё выполняется."));
             (columns,rows)=view switch {
                 "endpoints" or "tcp" => (new[]{"IP","Port","Protocol","Observations","Sources","Routers","TCP","Service","Review","CheckedAt","FirstSeen","LastSeen","CheckDetail"},
                     (a?.Endpoints ?? []).Where(r=>view!="tcp" || r.Protocol=="TCP")
@@ -220,7 +220,7 @@ internal sealed partial class Workspace
                 "sourceChanges" => (new[]{"Router","SourceIP","DestinationIP","Port","Protocol","Earlier","Later","Change"},(a?.SourceChanges ?? []).Select(r=>new[]{r.Router,r.SourceIP,r.DestinationIP,r.DestinationPort,r.Protocol,r.Earlier,r.Later,r.Change})),
                 "audit" => (new[]{"File","Result","Read","Accepted","Duplicate","Outside","Invalid","Unsupported"},
                     (a?.Audit ?? []).Select(r=>new[]{r.File,r.Result,r.Rows,r.Accepted,r.Duplicate,r.ReverseOrOutside,r.Invalid,r.Unsupported})),
-                _ => throw new ArgumentException("Неизвестная таблица.")
+                _ => throw new ArgumentException(UiText.T("Unknown table.","Неизвестная таблица."))
             };
         }
         if (query.Length>0) rows=rows.Where(row=>row.Any(cell=>cell.Contains(query,StringComparison.OrdinalIgnoreCase)));

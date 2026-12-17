@@ -56,7 +56,7 @@ internal sealed partial class Workspace
     private static string ReadSetting(string path)
     {
         if (!File.Exists(path)) return "";
-        if (new FileInfo(path).Length > 32768) throw new InvalidDataException("Проверьте размер файла фильтров.");
+        if (new FileInfo(path).Length > 32768) throw new InvalidDataException(UiText.T("Check the size of the filter file.","Проверьте размер файла фильтров."));
         return File.ReadAllText(path).Trim();
     }
     private void Refresh()
@@ -87,7 +87,7 @@ internal sealed partial class Workspace
     {
         if (path.Length < 4 || !char.IsAsciiLetter(path[0]) || path[1]!=':' || path[2]!='\\' ||
             path.AsSpan(2).Contains(':') || !Path.GetExtension(path).Equals(".csv",StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Выберите локальный файл CSV.");
+            throw new ArgumentException(UiText.T("Select a local CSV.","Выберите локальный файл CSV."));
         return Path.GetFullPath(path);
     }
     private static string ReadArg(JsonObject data, string key) => data[key]?.GetValue<string>() ?? "";
@@ -106,36 +106,40 @@ internal sealed partial class Workspace
                     return new { accepted = true };
                 case "table.page": return TablePage(data);
                 case "report.reveal":
-                    if (!File.Exists(reportFile) && !Directory.Exists(reportFile)) throw new FileNotFoundException("Отчёт недоступен.");
+                    if (!File.Exists(reportFile) && !Directory.Exists(reportFile)) throw new FileNotFoundException(UiText.T("The report is unavailable.","Отчёт недоступен."));
                     ShellResult.Show(reportFile); return new { opened = true };
                 case "journal.clear": journal.Clear(); Notify(); return new { accepted = true };
                 case "reports.folder":
-                    if (!Directory.Exists(ReportLocator.ResultsRoot)) throw new DirectoryNotFoundException("Пока нет сохранённых отчётов.");
+                    if (!Directory.Exists(ReportLocator.ResultsRoot)) throw new DirectoryNotFoundException(UiText.T("There are no saved reports yet.","Пока нет сохранённых отчётов."));
                     ShellResult.Show(ReportLocator.ResultsRoot); return new { opened = true };
                 case "operation.cancel":
-                    if (activity?.id != ReadArg(data,"operationId") || running == null) throw new InvalidOperationException("Операция уже завершена.");
+                    if (activity?.id != ReadArg(data,"operationId") || running == null) throw new InvalidOperationException(UiText.T("The operation has already finished.","Операция уже завершена."));
                     running.Cancel(); return new { accepted=true };
                 case "result.reveal":
                     var file = receipt?.path;
-                    if (file == null || (!File.Exists(file) && !Directory.Exists(file))) throw new FileNotFoundException("Результат удалён или перемещён.");
+                    if (file == null || (!File.Exists(file) && !Directory.Exists(file)))
+                    {
+                        receipt=null; Notify();
+                        throw new FileNotFoundException(UiText.T("The file was moved or deleted.","Файл перемещён или удалён."));
+                    }
                     ShellResult.Show(file); return new { opened=true };
             }
-            if (running != null) throw new InvalidOperationException("Дождитесь текущей операции.");
+            if (running != null) throw new InvalidOperationException(UiText.T("Wait for the current operation to finish.","Дождитесь текущей операции."));
             if (command == "reports.refresh") { Refresh(); return Snapshot(); }
             if (command == "settings.save") return SavePreferences(data);
             if (command == "updates.check") return CheckReleases();
             if (command == "reports.select")
             {
                 var file = LocalCsv(ReadArg(data,"path"));
-                if (!File.Exists(file)) throw new FileNotFoundException("CSV не найден.");
-                SelectSource(file,true); Log("Выбран " + Path.GetFileName(file)); Notify(); return Snapshot();
+                if (!File.Exists(file)) throw new FileNotFoundException(UiText.T("CSV not found.","CSV не найден."));
+                SelectSource(file,true); Log(UiText.T("Selected ","Выбран ") + Path.GetFileName(file)); Notify(); return Snapshot();
             }
             if (command == "filters.save")
             {
                 var kind = ReadArg(data,"kind");
-                if (kind is not ("nat" or "analysis")) throw new ArgumentException("Неизвестный фильтр.");
+                if (kind is not ("nat" or "analysis")) throw new ArgumentException(UiText.T("Unknown filter.","Неизвестный фильтр."));
                 string inputText = ReadArg(data,"text");
-                if (inputText.Length > 16384) throw new ArgumentException("Слишком длинный список сетей.");
+                if (inputText.Length > 16384) throw new ArgumentException(UiText.T("The list of networks is too long.","Слишком длинный список сетей."));
                 var normalized = NetworkFilters.Parse(inputText).Text;
                 Directory.CreateDirectory(profile);
                 var target = FilterPath(kind=="nat");
@@ -151,10 +155,10 @@ internal sealed partial class Workspace
             string networks = filter;
             var analysis = analysisResult;
             if ((command == "export.csv" || analysis == null) && !File.Exists(input))
-                throw new FileNotFoundException("Выберите существующий CSV.");
+                throw new FileNotFoundException(UiText.T("Choose an existing CSV.","Выберите существующий CSV."));
             string output = command == "export.csv" ? LocalCsv(ReadArg(data,"path")) :
                 Path.Combine(ReportLocator.ResultsRoot, "Access_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")+"_"+Guid.NewGuid().ToString("N")[..8]);
-            if (StringComparer.OrdinalIgnoreCase.Equals(input,output)) throw new ArgumentException("Выберите другой файл назначения.");
+            if (StringComparer.OrdinalIgnoreCase.Equals(input,output)) throw new ArgumentException(UiText.T("Choose a different destination file.","Выберите другой файл назначения."));
             receipt = null;
             return Start(command, (ct, progress) =>
             {
@@ -166,7 +170,7 @@ internal sealed partial class Workspace
                 }
                 else
                 {
-                    progress("Анализ",0,0);
+                    progress(UiText.T("Analyzing","Анализ"),0,0);
                     var result = analysis ?? AnalyzeFiles([input],networks,ct);
                     var files = Engine.SaveAccessReport(output,result,ct,progress);
                     saved = new Receipt(files.WorkbookPath ?? output,files.CsvFiles,files.WorkbookPath,files.WorkbookError);
@@ -183,7 +187,7 @@ internal sealed partial class Workspace
         running = cts;
         var job = new Activity(Guid.NewGuid().ToString("N"),command,"running");
         activity = job;
-        Log(command + " · запуск");
+        Log(command + UiText.T(" · started"," · запуск"));
         Notify();
         pending = Task.Run(() =>
         {

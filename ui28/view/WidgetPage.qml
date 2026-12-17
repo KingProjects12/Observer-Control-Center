@@ -16,16 +16,16 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth:true
         Label {
-            text:page.editing?"Изменения видны в макете до сохранения.":"Размещено карточек: "+page.cards.length
+            text:page.editing?qsTr("Изменения видны в макете до сохранения."):qsTr("Размещено карточек: ")+page.cards.length
             color:"#c5dfed"
             Layout.fillWidth:true
             elide:Text.ElideRight
         }
-        Button {text:"Обновить раскладку"; visible:!page.editing; onClicked:page.desk.reload()}
-        Button {text:"Изменить раскладку"; visible:!page.editing; enabled:core.online && !page.layout.issue; onClicked:page.desk.change("begin")}
-        Button {text:"Очистить";visible:page.editing;onClicked:page.desk.change("clear")}
-        Button {text:"Отмена";visible:page.editing;onClicked:page.desk.change("discard")}
-        Button {text:"Готово";visible:page.editing;enabled:core.online;onClicked:page.desk.change("commit")}
+        Button {text:qsTr("Обновить раскладку"); visible:!page.editing; onClicked:page.desk.reload()}
+        Button {text:qsTr("Изменить раскладку"); visible:!page.editing; enabled:core.online && !page.layout.issue; onClicked:page.desk.change("begin")}
+        Button {text:qsTr("Очистить");visible:page.editing;onClicked:page.desk.change("clear")}
+        Button {text:qsTr("Отмена");visible:page.editing;onClicked:page.desk.change("discard")}
+        Button {text:qsTr("Готово");visible:page.editing;enabled:core.online;onClicked:page.desk.change("commit")}
     }
     Label {visible:!!page.layout.issue;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#ffd8a9";text:page.layout.issue||""}
     Flow {
@@ -36,33 +36,33 @@ ColumnLayout {
         ComboBox {
             id:gallery
             width:172
-            Accessible.name:"Галерея виджетов"
+            Accessible.name:qsTr("Галерея виджетов")
             model:page.desk.kinds.map(k=>page.desk.names[k])
         }
         ComboBox {
             id:sizeChoice
             width:92
-            Accessible.name:"Размер карточки"
+            Accessible.name:qsTr("Размер карточки")
             model:page.sizes.map(v=>v[0]+" × "+v[1])
             currentIndex:1
         }
         Button {
-            text:"Добавить виджет"
+            text:qsTr("Добавить виджет")
             onClicked:{
                 const size=page.sizes[sizeChoice.currentIndex]
                 page.desk.change("add",null,{kind:page.currentKind,columns:size[0],rows:size[1]})
             }
         }
         CheckBox {
-            text:"В островке"
+            text:qsTr("В островке")
             checked:(page.layout.island||{})[page.currentKind]!==false
             onClicked:page.desk.change("island",null,{kind:page.currentKind,enabled:checked})
         }
         ComboBox {
             width:161
-            Accessible.name:"Где показывать панель"
+            Accessible.name:qsTr("Где показывать панель")
             property var values:["Main","Widget","Both","Hidden"]
-            model:["В приложении","В виджете","Везде","Скрыть панель"]
+            model:[qsTr("В приложении"),qsTr("В виджете"),qsTr("Везде"),qsTr("Скрыть панель")]
             currentIndex:values.indexOf((page.layout.panels||{})[page.currentKind]||"Main")
             onActivated:i=>page.desk.change("panel",null,{kind:page.currentKind,placement:values[i]})
         }
@@ -129,9 +129,9 @@ ColumnLayout {
                     }
                     Menu {
                         id:options
-                        MenuItem {text:"Настроить…";onTriggered:config.openFor(tile.card)}
-                        MenuItem {text:"Закрепить / открепить";onTriggered:page.desk.change("lock",tile.card)}
-                        MenuItem {text:"Удалить виджет";onTriggered:page.desk.change("remove",tile.card)}
+                        MenuItem {text:qsTr("Настроить…");onTriggered:config.openFor(tile.card)}
+                        MenuItem {text:qsTr("Закрепить / открепить");onTriggered:page.desk.change("lock",tile.card)}
+                        MenuItem {text:qsTr("Удалить виджет");onTriggered:page.desk.change("remove",tile.card)}
                     }
                 }
             }
@@ -140,10 +140,10 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth:true
         visible:page.editing
-        Label {Layout.fillWidth:true;text:page.selected?page.desk.names[page.selected.kind]:"Выберите карточку на сетке";elide:Text.ElideRight}
-        Button {text:"Настроить…";enabled:!!page.selected;onClicked:config.openFor(page.selected)}
+        Label {Layout.fillWidth:true;text:page.selected?page.desk.names[page.selected.kind]:qsTr("Выберите карточку на сетке");elide:Text.ElideRight}
+        Button {text:qsTr("Настроить…");enabled:!!page.selected;onClicked:config.openFor(page.selected)}
         Button {
-            text:"Применить размер"
+            text:qsTr("Применить размер")
             enabled:!!page.selected && !page.selected.locked
             onClicked:{
                 const size=page.sizes[sizeChoice.currentIndex]

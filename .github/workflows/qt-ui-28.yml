@@ -2,7 +2,10 @@ name: Observer 2.8 Qt desktop and core
 on:
   push:
     branches: [feature/2.8-qt-ui]
-    paths: ['ui28/**', '.github/workflows/qt-ui-28.yml']
+    paths: ['ui28/**', '!ui28/**/*.md', '.github/workflows/qt-ui-28.yml']
+concurrency:
+  group: observer-qt-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -10,25 +13,47 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Locate preinstalled .NET 10 SDK
+        id: sdk
+        shell: pwsh
+        run: |
+          if (dotnet --list-sdks | Where-Object { $_ -match '^10\.0\.' }) { "found=true" >> $env:GITHUB_OUTPUT }
+      - uses: actions/setup-dotnet@v4
+        if: steps.sdk.outputs.found != 'true'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Use cached Qt SDK without reinstalling its downloader
+        uses: actions/cache@v4
+        id: sdk-qt
+        with:
+          path: ../Qt/6.8.3/msvc2022_64
+          key: observer28-msvc2022-x64-qt-6.8.3-v1
       - uses: jurplel/install-qt-action@v4
+        if: steps.sdk-qt.outputs.cache-hit != 'true'
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
           cache: true
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
+      - name: Restore Qt paths
+        if: steps.sdk-qt.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          $qt = (Resolve-Path ../Qt/6.8.3/msvc2022_64).Path
+          "$qt/bin" >> $env:GITHUB_PATH
+          "QT_ROOT_DIR=$qt" >> $env:GITHUB_ENV
+          "CMAKE_PREFIX_PATH=$qt" >> $env:GITHUB_ENV
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      - name: Build and deploy the Qt Quick view
+      - name: Build the provider and Qt view in parallel, verify IPC and package once
         shell: pwsh
         run: |
+          $build = Start-Process dotnet -WorkingDirectory ui28 -ArgumentList 'publish adapter/CoreHost.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o ../stage-glass/core' -NoNewWindow -PassThru
           cmake -S ui28/view -B build-glass -G Ninja -DCMAKE_BUILD_TYPE=Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build-glass
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory stage-glass | Out-Null
+          New-Item -ItemType Directory -Force stage-glass | Out-Null
           Copy-Item build-glass/LiquidGlassView.exe stage-glass/
           windeployqt --release --no-translations --no-compiler-runtime --qmldir ui28/view stage-glass/LiquidGlassView.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -36,8 +61,8 @@ jobs:
           foreach ($name in 'LGPL-3.0-only','GPL-3.0-only') {
             Invoke-WebRequest "https://raw.githubusercontent.com/qt/qtbase/v6.8.3/LICENSES/$name.txt" -OutFile "stage-glass/licenses/$name.txt"
           }
-          dotnet publish ui28/adapter/CoreHost.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o stage-glass/core
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $build.WaitForExit()
+          if ($build.ExitCode) { exit $build.ExitCode }
           python ui28/tests/test_contract.py stage-glass/core/Observer.CoreHost.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python ui28/package.py stage-glass package-glass
@@ -49,13 +74,18 @@ jobs:
             package-glass/Observer28.exe
             package-glass/Observer28.exe.sha256
           if-no-files-found: error
+          compression-level: 0
           retention-days: 30
   desktop:
     needs: package
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-11-arm]
+        include:
+          - {os: windows-latest, scenario: application}
+          - {os: windows-11-arm, scenario: application}
+          - {os: windows-latest, scenario: widgets}
+          - {os: windows-11-arm, scenario: widgets}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -64,19 +94,32 @@ jobs:
         with:
           name: Observer28-Windows-x64
           path: portable
+      - name: Use the installed Python and binary test dependencies
+        id: native
+        continue-on-error: true
+        run: |
+          python -m pip install --only-binary=:all: --disable-pip-version-check pywinauto pillow
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -c "import pywinauto, PIL.ImageGrab, win32com.client, sys; print(sys.version)"
       - uses: actions/setup-python@v5
+        if: steps.native.outcome == 'failure'
         with:
           python-version: '3.12'
           architecture: 'x64'
-      - run: python -m pip install pywinauto pillow
-      - run: python ui28/tests/test_desktop.py portable/Observer28.exe ${{ matrix.os == 'windows-11-arm' && '--125' || '' }}
+      - if: steps.native.outcome == 'failure'
+        run: python -m pip install pywinauto pillow
+      - if: matrix.os == 'windows-11-arm'
+        run: python ui28/tests/scale.py
+      - name: Launch app, test island and exports
+        if: matrix.scenario == 'application'
+        run: python ui28/tests/test_desktop.py portable/Observer28.exe ${{ matrix.os == 'windows-11-arm' && '--125' || '' }}
       - name: Desktop widget drag, cancel, menus and restart
-        if: ${{ !cancelled() && hashFiles('portable/Observer28.exe') != '' }}
-        run: python ui28/tests/test_widgets.py portable/Observer28.exe
+        if: matrix.scenario == 'widgets'
+        run: python ui28/tests/test_widgets.py portable/Observer28.exe ${{ matrix.os == 'windows-11-arm' && '--125' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Glass-screens-${{ matrix.os }}
+          name: Glass-${{ matrix.scenario }}-${{ matrix.os }}
           path: glass-evidence/
           if-no-files-found: warn
           retention-days: 30

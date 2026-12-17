@@ -12,6 +12,10 @@ stage, output = [Path(p).resolve() for p in sys.argv[1:]]
 output.mkdir(parents=True, exist_ok=True)
 crt = Path(os.environ["VCToolsRedistDir"]) / "x64"
 runtime = next(p for p in crt.glob("Microsoft.VC*.CRT") if p.is_dir())
+translations = Path(shutil.which("qmake")).parent.parent / "translations"
+if (translations/"qtbase_ru.qm").is_file():
+    (stage/"translations").mkdir(exist_ok=True)
+    shutil.copy2(translations/"qtbase_ru.qm",stage/"translations")
 for dll in runtime.glob("*.dll"):
     shutil.copy2(dll, stage / dll.name)
 (stage / "qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=.\nQmlImports=qml\n", encoding="utf-8")

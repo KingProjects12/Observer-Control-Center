@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import winreg
 
 from PIL import Image, ImageStat
 from pywinauto import Desktop
@@ -18,6 +19,8 @@ from pywinauto.uia_defines import IUIA
 
 sys.stdout.reconfigure(encoding="utf-8")
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\KingProjects12\ObserverControlCenter") as key:
+    winreg.SetValueEx(key,"Language",0,winreg.REG_SZ,"russian")
 def wait(read, description, seconds=45):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -27,23 +30,6 @@ def wait(read, description, seconds=45):
         time.sleep(.15)
     raise AssertionError(description)
 
-def choose_scale():
-    os.startfile("ms-settings:display")
-    window = Desktop(backend="uia").window(title="Settings")
-    window.wait("visible", timeout=20)
-    try:
-        combo = wait(lambda: next((e for e in window.descendants(control_type="ComboBox")
-                     if "scale" in (e.window_text()+e.element_info.automation_id).lower()), None), "Scale")
-        combo.expand()
-        item = wait(lambda: next((e for e in window.descendants(control_type="ListItem")
-                    if e.window_text().startswith("125%")), None), "125%")
-        item.select()
-        time.sleep(2)
-    finally:
-        window.close()
-
-if "--125" in sys.argv:
-    choose_scale()
 source = Path(sys.argv[1]).resolve()
 expected = source.with_suffix(".exe.sha256").read_text().split()[0]
 assert hashlib.sha256(source.read_bytes()).hexdigest() == expected

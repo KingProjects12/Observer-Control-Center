@@ -7,11 +7,15 @@ import subprocess
 import sys
 import time
 import uuid
+import winreg
+import hashlib
 
 from PIL import ImageGrab
 from pywinauto import Desktop, keyboard, mouse
 
 assert os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\KingProjects12\ObserverControlCenter") as key:
+    winreg.SetValueEx(key,"Language",0,winreg.REG_SZ,"russian")
 sys.stdout.reconfigure(encoding="utf-8")
 profile = Path(os.environ["LOCALAPPDATA"])/"ObserverControlCenter"
 profile.mkdir(exist_ok=True)
@@ -28,6 +32,7 @@ output.mkdir(exist_ok=True)
 user = ctypes.windll.user32
 ui = Desktop(backend="win32")
 exe = Path(sys.argv[1]).resolve()
+assert hashlib.sha256(exe.read_bytes()).hexdigest()==exe.with_suffix(".exe.sha256").read_text().split()[0]
 for window_on_runner in ui.windows():
     if window_on_runner.class_name() in {"CASCADIA_HOSTING_WINDOW_CLASS","ConsoleWindowClass"}:
         window_on_runner.minimize()
@@ -47,9 +52,10 @@ def window(title):
 def start():
     proc=subprocess.Popen([str(exe),"--snapshot-dir",str(output)])
     main=wait(lambda:window("Observer 2.8 — Роутеры"),"main window",65)
-    main.minimize()
     card=wait(lambda:window("Observer · Роутеры"),"restored desktop card")
     wait(lambda:window("Observer · Трафик"),"neighbor card")
+    main.minimize()
+    user.SetWindowPos(card.handle,0,0,0,0,0,0x13) # HWND_TOP, keep size/position, no activation
     time.sleep(.45)
     return proc,main,card
 
@@ -66,7 +72,7 @@ def point_on_card(x,y):
     def hit():
         return ui.from_point(x,y).handle==card.handle
     if not hit():
-        card.set_focus()
+        user.SetWindowPos(card.handle,0,0,0,0,0,0x13)
         wait(hit,"widget unobstructed at the pointer",5)
     return x,y
 
@@ -116,6 +122,7 @@ def choose(parent,option):
 proc,main,card=start()
 try:
     dpi=user.GetDpiForWindow(card.handle)
+    assert dpi==(120 if "--125" in sys.argv else 96),dpi
     cell=83*dpi/96
     start_rect=card.rectangle()
     print("Widget DPI",dpi,"resolution",user.GetSystemMetrics(0),user.GetSystemMetrics(1),flush=True)
@@ -132,6 +139,7 @@ try:
     drag(1,0,5,True)
     assert position()==(1,2),position()
     drag(2,-2,8)
+    wait(lambda:position()==(3,2),"closest unoccupied target committed")
     col,row=position()
     assert col+4<=4 or col>=6 or row>=2,(col,row)
     point=(user.GetSystemMetrics(0)-60,user.GetSystemMetrics(1)//2)
@@ -139,13 +147,18 @@ try:
     assert owner.process_id()!=main.process_id()
     if owner.class_name() in ("SysListView32","WorkerW","Progman","SHELLDLL_DefView"):
         mouse.click(coords=point)
-    print("PASS Escape, occupied cell, ordinary desktop click",flush=True)
+    print("PASS Escape, occupied cell, desktop hit test",position(),owner.class_name(),flush=True)
     choose("Непрозрачность","70%")
     wait(lambda:current()["Appearance"]["Opacity"]==70,"save opacity")
+    assert position()==(col,row),("opacity",position(),col,row)
     choose("Размер","1 × 1")
     wait(lambda:current()["Size"]["Columns"]==1,"save size")
+    wait(lambda:abs(card.rectangle().width()-158*dpi/96)<3,"new size applied to window")
+    assert position()==(col,row),("resize",position(),col,row)
     print("PASS context menu opacity and resize",flush=True)
     before=card.rectangle()
+    before_bytes=layout.read_bytes()
+    print("Saved before restart",position(),before,flush=True)
 except Exception:
     ImageGrab.grab().save(output/"desktop-failure.png")
     raise
@@ -155,7 +168,9 @@ finally:
 assert proc.returncode==0
 proc,main,card=start()
 try:
-    assert position()==(col,row)
+    print("Restored after restart",position(),card.rectangle(),flush=True)
+    assert layout.read_bytes()==before_bytes
+    assert position()==(col,row),(position(),col,row)
     assert abs(card.rectangle().left-before.left)<3 and abs(card.rectangle().top-before.top)<3
     assert abs(card.rectangle().width()-158*dpi/96)<3 and current()["Appearance"]["Opacity"]==70
     print("PASS widget layout, dimensions and appearance after full restart",flush=True)

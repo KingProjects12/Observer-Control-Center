@@ -20,6 +20,14 @@ Window {
     visible: false
     transientParent: null
     color: "transparent"
+    palette.button:"#263e54"
+    palette.buttonText:"#edf7ff"
+    palette.window:"#182c40"
+    palette.windowText:"#edf7ff"
+    palette.text:"#edf7ff"
+    palette.base:"#14273b"
+    palette.highlight:"#345370"
+    palette.highlightedText:"#ffffff"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint
     width: card.columns*2*desk.step-8
     height: card.rows*2*desk.step-8
@@ -38,7 +46,7 @@ Window {
         preventStealing: true
         cursorShape: win.card.locked ? Qt.ArrowCursor : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
         onPressed: e => {
-            if (e.button===Qt.RightButton) return
+            if (e.button!==Qt.LeftButton || menu.visible || alpha.visible || sizeMenu.visible) return
             win.desk.begin(win, mapToGlobal(e.x,e.y))
         }
         onPositionChanged: e => {
@@ -47,7 +55,7 @@ Window {
         onReleased: e => {
             if (e.button===Qt.RightButton) {menu.popup(grab,e.x,e.y);return}
             if (e.button===Qt.LeftButton && win.desk.active===win) {
-                win.desk.move(mapToGlobal(e.x,e.y))
+                if (win.desk.dragging) win.desk.move(mapToGlobal(e.x,e.y))
                 win.desk.end(true)
             }
         }
@@ -96,16 +104,16 @@ Window {
         Item { Layout.fillHeight:true }
         RowLayout {
             visible:win.card.columns>=2 && win.style.showControls!==false
-            Button {text:"Открыть";onClicked:win.desk.module(win.card.kind)}
+            Button {text:qsTr("Открыть");onClicked:win.desk.module(win.card.kind)}
             Button {
                 visible:win.card.kind==="Collection"
-                text:"Старт"
+                text:qsTr("Старт")
                 enabled:core.online && !win.busy
                 onClicked:win.desk.main.startCollection()
             }
             Button {
                 visible:win.card.kind==="Collection"
-                text:"Стоп"
+                text:qsTr("Стоп")
                 enabled:core.online && win.busy
                 onClicked:core.command("operation.cancel",{operationId:core.state.activity.id})
             }
@@ -114,10 +122,10 @@ Window {
     Menu {
         id:menu
         popupType:Popup.Window
-        MenuItem { text:"Настроить виджет…"; onTriggered:config.openFor(win.card) }
+        MenuItem { text:qsTr("Настроить виджет…"); onTriggered:config.openFor(win.card) }
         Menu {
             id:sizeMenu
-            title:"Размер"
+            title:qsTr("Размер")
             popupType:Popup.Window
             Instantiator {
                 model:win.desk.sizes
@@ -135,7 +143,7 @@ Window {
         }
         Menu {
             id:alpha
-            title:"Непрозрачность"
+            title:qsTr("Непрозрачность")
             popupType:Popup.Window
             Instantiator {
                 model:[55,70,85,100]
@@ -150,10 +158,10 @@ Window {
                 onObjectRemoved:(i,o)=>alpha.removeItem(o)
             }
         }
-        MenuItem {text:"Изменить размещение / размер…"; onTriggered:win.desk.main.restore(8)}
-        MenuItem {text:"Закрепить / открепить"; onTriggered:win.desk.change("lock",win.card,{})}
-        MenuItem {text:"Удалить виджет"; onTriggered:win.desk.change("remove",win.card,{})}
-        MenuItem {text:"Открыть модуль"; onTriggered:win.desk.module(win.card.kind)}
+        MenuItem {text:qsTr("Изменить размещение / размер…"); onTriggered:win.desk.main.restore(8)}
+        MenuItem {text:qsTr("Закрепить / открепить"); onTriggered:win.desk.change("lock",win.card,{})}
+        MenuItem {text:qsTr("Удалить виджет"); onTriggered:win.desk.change("remove",win.card,{})}
+        MenuItem {text:qsTr("Открыть модуль"); onTriggered:win.desk.module(win.card.kind)}
     }
     WidgetOptions {id:config;desk:win.desk;transientParent:win}
     Shortcut {sequence:"Esc"; context:Qt.WindowShortcut; enabled:win.desk.active===win; onActivated:win.desk.end(false)}

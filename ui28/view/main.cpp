@@ -10,6 +10,8 @@
 #include <QSaveFile>
 #include <QFile>
 #include <QQmlError>
+#include <QTranslator>
+#include <QLocale>
 
 int main(int argc, char **argv)
 {
@@ -17,8 +19,25 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     app.setApplicationName("Observer 2.8");
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    QTranslator english, russianControls;
+    if (!english.load(QStringLiteral(":/i18n/observer_en.qm"))) return 3;
+    const bool controlsAvailable = russianControls.load(
+        QDir(QCoreApplication::applicationDirPath()).filePath("translations/qtbase_ru.qm"));
     Bridge bridge;
     QQmlApplicationEngine engine;
+    QString currentLanguage;
+    QObject::connect(&bridge, &Bridge::changed, &engine, [&] {
+        if (!bridge.online()) return;
+        const QString language = bridge.state().value("settings").toMap().value("language").toString();
+        if (language == currentLanguage || (language != "ru" && language != "en")) return;
+        currentLanguage = language;
+        app.removeTranslator(&english);
+        if (controlsAvailable) app.removeTranslator(&russianControls);
+        QLocale::setDefault(QLocale(language));
+        if (language == "en") app.installTranslator(&english);
+        else if (controlsAvailable) app.installTranslator(&russianControls);
+        engine.retranslate();
+    });
     const QStringList args = app.arguments();
     int i = args.indexOf("--snapshot-dir");
     if (i >= 0 && i + 1 < args.size()) {

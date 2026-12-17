@@ -7,8 +7,8 @@ QtObject {
     required property var main
     readonly property var layout: core.state.layout || ({cards:[], stamp:""})
     readonly property var cards: layout.cards || []
-    readonly property var names: ({Routers:"Роутеры", Collection:"Сбор данных", Connections:"Соединения", Tcp:"TCP",
-        Traffic:"Трафик", Issues:"Проблемы", Log:"Журнал", Updates:"Обновления"})
+    readonly property var names: ({Routers:qsTr("Роутеры"), Collection:qsTr("Сбор данных"), Connections:qsTr("Соединения"), Tcp:"TCP",
+        Traffic:qsTr("Трафик"), Issues:qsTr("Проблемы"), Log:qsTr("Журнал"), Updates:qsTr("Обновления")})
     readonly property var kinds: ["Routers","Collection","Connections","Tcp","Traffic","Issues","Log","Updates"]
     readonly property var sizes: [[1,1],[2,1],[1,2],[2,2],[3,2],[2,3]]
     readonly property int step: 83
@@ -45,7 +45,7 @@ QtObject {
         }
     }
     property var guide: Window {
-        title:"Observer · Сетка"
+        title:qsTr("Observer · Сетка")
         visible:false
         transientParent:null
         color:"transparent"
@@ -58,6 +58,10 @@ QtObject {
             model:desktop.dragging ? desktop.columns*desktop.rows : 0
             Rectangle {
                 required property int index
+                readonly property int col:index%desktop.columns
+                readonly property int row:Math.floor(index/desktop.columns)
+                visible:!desktop.cards.some(c=>desktop.active && desktop.active.card.id!==c.id &&
+                    col>=c.column && col<c.column+2*c.columns && row>=c.row && row<c.row+2*c.rows)
                 x:(index%desktop.columns)*desktop.step+4
                 y:Math.floor(index/desktop.columns)*desktop.step+4
                 width:desktop.step-8
@@ -70,14 +74,15 @@ QtObject {
         }
         Rectangle {
             visible:!!desktop.target && !!desktop.active
-            x:desktop.target ? desktop.target.column*desktop.step+4 : 0
-            y:desktop.target ? desktop.target.row*desktop.step+4 : 0
-            width:desktop.active ? desktop.active.width : 0
-            height:desktop.active ? desktop.active.height : 0
-            radius:17
+            x:desktop.target ? desktop.target.column*desktop.step+1 : 0
+            y:desktop.target ? desktop.target.row*desktop.step+1 : 0
+            width:desktop.active ? desktop.active.width+6 : 0
+            height:desktop.active ? desktop.active.height+6 : 0
+            radius:desktop.active ? desktop.active.style.cornerRadius+3 : 24
             color:"#433397ac"
-            border.color:"#c5e7ff"
-            border.width:2
+            border.color:"#63eafa"
+            border.width:3
+            Rectangle {anchors.fill:parent;radius:parent.radius;color:"transparent";border.color:"#1a6375"}
         }
     }
 
@@ -180,14 +185,14 @@ QtObject {
     function reading(kind) {
         const s=core.state, a=s.activity||{}, analysis=s.analysis||{}, routers=s.routers||[]
         switch(kind) {
-        case "Routers":return [routers.length?String(routers.length):"Готово",routers.length?"Роутеров в отчёте":"Сбор ещё не запускался"]
-        case "Collection":return [a.stage||({"running":"Выполняется","complete":"Готово","partial":"Частично","error":"Ошибка","cancelled":"Отменено"})[a.state]||"Готово",main.operationName]
-        case "Connections":return [s.connectionCount!==null && s.connectionCount!==undefined?String(s.connectionCount):"—","Строк в отчёте"]
-        case "Tcp":return [analysis.openTcp===undefined?"—":String(analysis.openTcp),"Открытые проверенные TCP"]
-        case "Traffic":return [s.trafficTotal||"—",s.trafficWindow||"Сохранённый отчёт"]
-        case "Issues":return [String(routers.filter(r=>r.status!=="COMPLETE").length),"Проблемные роутеры"]
+        case "Routers":return [routers.length?String(routers.length):qsTr("Готово"),routers.length?qsTr("Роутеров в отчёте"):qsTr("Сбор ещё не запускался")]
+        case "Collection":return [a.stage||({"running":qsTr("Выполняется"),"complete":qsTr("Готово"),"partial":qsTr("Частично"),"error":qsTr("Ошибка"),"cancelled":qsTr("Отменено")})[a.state]||qsTr("Готово"),main.operationName]
+        case "Connections":return [s.connectionCount!==null && s.connectionCount!==undefined?String(s.connectionCount):"—",qsTr("Строк в отчёте")]
+        case "Tcp":return [analysis.openTcp===undefined?"—":String(analysis.openTcp),qsTr("Открытые проверенные TCP")]
+        case "Traffic":return [s.trafficTotal||"—",s.trafficWindow||qsTr("Сохранённый отчёт")]
+        case "Issues":return [String(routers.filter(r=>r.status!=="COMPLETE").length),qsTr("Проблемные роутеры")]
         case "Log":return [String((s.journal||[]).length),(s.journal||[]).slice(-1).join("")]
-        default:return ["2.8",s.updateStatus||"Тестовая версия"]
+        default:return ["2.8",s.updateStatus||qsTr("Тестовая версия")]
         }
     }
 }

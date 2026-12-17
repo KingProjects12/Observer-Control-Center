@@ -16,12 +16,12 @@ internal sealed partial class Workspace
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RegistryPath);
-            language = key?.GetValue("Language") is string saved && !UiText.ResolveRussian(saved) ? "en" : "ru";
+            language = UiText.ResolveRussian(key?.GetValue("Language") as string) ? "ru" : "en";
             themeId = ThemeCatalog.Get(key?.GetValue("AppearanceTheme") as string).Id;
             snow = key?.GetValue("ThemeSnow") is not int flag || flag != 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
-        { Log("Настройки интерфейса недоступны."); }
+        { Log(UiText.T("Interface settings are unavailable.","Настройки интерфейса недоступны.")); }
         UiText.ApplyLanguage(language);
         themes = ThemeCatalog.All.Select(theme => new {
             id = theme.Id, name = theme.Name, accent = theme.Accent, panel = theme.Panel, field = theme.Field,
@@ -33,7 +33,7 @@ internal sealed partial class Workspace
     {
         string id = ReadArg(args,"theme"), culture = ReadArg(args,"language");
         if (!ThemeCatalog.All.Any(theme => theme.Id == id) || culture is not ("ru" or "en"))
-            throw new ArgumentException("Выберите тему и язык из списка.");
+            throw new ArgumentException(UiText.T("Select a theme and a language from the list.","Выберите тему и язык из списка."));
         bool enableSnow = args["snow"]?.GetValue<bool>() ?? snow;
         using var key = Registry.CurrentUser.CreateSubKey(RegistryPath);
         if (id != themeId) key.SetValue("AppearanceTheme",id,RegistryValueKind.String);

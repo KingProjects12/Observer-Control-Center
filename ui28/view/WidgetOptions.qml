@@ -9,7 +9,7 @@ ApplicationWindow {
     property var card: ({})
     visible: false
     flags:Qt.Dialog
-    title:"Параметры виджета"
+    title:qsTr("Параметры виджета")
     width:430
     height:500
     color:"#152533"
@@ -43,37 +43,37 @@ ApplicationWindow {
         GridLayout {
             columns:2
             Layout.fillWidth:true
-            Label{text:"Заголовок"}
+            Label{text:qsTr("Заголовок")}
             TextField{id:titleField;Layout.fillWidth:true;maximumLength:80}
-            Label{text:"Тема"}
-            ComboBox{id:theme;Layout.fillWidth:true;model:[{id:"",name:"По умолчанию"}].concat(core.state.themes||[]);textRole:"name"}
-            Label{text:"Акцент"}
+            Label{text:qsTr("Тема")}
+            ComboBox{id:theme;Layout.fillWidth:true;model:[{id:"",name:qsTr("По умолчанию")}].concat(core.state.themes||[]);textRole:"name"}
+            Label{text:qsTr("Акцент")}
             TextField{id:accent;Layout.fillWidth:true;placeholderText:"#83ADFF";validator:RegularExpressionValidator{regularExpression:/^(#[0-9a-fA-F]{6})?$/}}
-            Label{text:"Фон"}
+            Label{text:qsTr("Фон")}
             TextField{id:surface;Layout.fillWidth:true;placeholderText:"#131923";validator:RegularExpressionValidator{regularExpression:/^(#[0-9a-fA-F]{6})?$/}}
-            Label{text:"Шрифт"}
+            Label{text:qsTr("Шрифт")}
             TextField{id:fontName;Layout.fillWidth:true;maximumLength:80}
-            Label{text:"Размер текста, %"}
+            Label{text:qsTr("Размер текста, %")}
             SpinBox{id:scaleField;from:75;to:150}
-            Label{text:"Непрозрачность, %"}
+            Label{text:qsTr("Непрозрачность, %")}
             SpinBox{id:alpha;from:15;to:100}
-            Label{text:"Скругление"}
+            Label{text:qsTr("Скругление")}
             SpinBox{id:radiusField;from:0;to:36}
         }
         Flow {
             Layout.fillWidth:true
             Layout.preferredHeight:childrenRect.height
-            CheckBox{id:glow;text:"Свечение"}
-            CheckBox{id:motion;text:"Анимации"}
-            CheckBox{id:heading;text:"Заголовок"}
-            CheckBox{id:actions;text:"Кнопки"}
+            CheckBox{id:glow;text:qsTr("Свечение")}
+            CheckBox{id:motion;text:qsTr("Анимации")}
+            CheckBox{id:heading;text:qsTr("Заголовок")}
+            CheckBox{id:actions;text:qsTr("Кнопки")}
         }
         Item{Layout.fillHeight:true}
         RowLayout {
             Layout.alignment:Qt.AlignRight
-            Button{text:"Отмена";onClicked:win.hide()}
+            Button{text:qsTr("Отмена");onClicked:win.hide()}
             Button {
-                text:"Сохранить"
+                text:qsTr("Сохранить")
                 enabled:core.online && accent.acceptableInput && surface.acceptableInput
                 onClicked:{
                     const values={title:titleField.text,themeId:theme.model[theme.currentIndex].id,accent:accent.text,background:surface.text,
