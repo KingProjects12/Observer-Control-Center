@@ -67,7 +67,7 @@ Window {
                 e.accepted=true
                 return
             }
-            if (win.card.locked || !core.online || e.modifiers!==Qt.NoModifier) return
+            if (win.card.locked || !core.online || (e.modifiers & ~Qt.KeypadModifier)) return
             const dx=e.key===Qt.Key_Right ? 1 : e.key===Qt.Key_Left ? -1 : 0
             const dy=e.key===Qt.Key_Down ? 1 : e.key===Qt.Key_Up ? -1 : 0
             if (!dx && !dy) return

@@ -7,6 +7,8 @@ internal sealed partial class Workspace
     private const string RegistryPath = @"Software\KingProjects12\ObserverControlCenter";
     private string themeId = "classic", language = "ru";
     private bool snow = true;
+    private bool useHttps = true;
+    private string ProtocolPath => Path.Combine(profile,"collector-protocol.txt");
     private object[] themes = [];
     private string updateStatus = "", releaseNotes = "";
     private readonly UpdateSettings stableUpdates = UpdateSettingsStore.Load();
@@ -29,6 +31,39 @@ internal sealed partial class Workspace
         }).ToArray();
     }
 
+    private void ReadProtocol()
+    {
+        try { useHttps=ReadSetting(ProtocolPath)!="http"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            useHttps=true;
+            Log(UiText.T("Could not read the saved protocol. HTTPS selected.","Не удалось прочитать протокол. Выбран HTTPS."));
+        }
+    }
+
+    private object SaveProtocol(JsonObject args)
+    {
+        bool value=args["https"]?.GetValue<bool>() ??
+            throw new ArgumentException(UiText.T("Choose a protocol.","Выберите протокол."));
+        if (value==useHttps) return new { accepted=true };
+        Directory.CreateDirectory(profile);
+        string target=ProtocolPath;
+        string stage=target+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            File.WriteAllText(stage,value ? "https" : "http");
+            string current=ReadSetting(target);
+            if (current is not ("" or "https" or "http") || (current!="http")!=useHttps)
+                throw new InvalidOperationException(UiText.T("Check the saved connection protocol and refresh.",
+                    "Проверьте сохранённый протокол подключения и обновите данные."));
+            File.Move(stage,target,true);
+            useHttps=value;
+            Notify();
+            return new { accepted=true };
+        }
+        finally { if(File.Exists(stage)) File.Delete(stage); }
+    }
+
     private object SavePreferences(JsonObject args)
     {
         string id = ReadArg(args,"theme"), culture = ReadArg(args,"language");
@@ -40,6 +75,7 @@ internal sealed partial class Workspace
         if (enableSnow != snow) key.SetValue("ThemeSnow",enableSnow ? 1 : 0,RegistryValueKind.DWord);
         if (culture != language) key.SetValue("Language",culture == "ru" ? "russian" : "english",RegistryValueKind.String);
         ReadPreferences();
+        ReadViews();
         Notify();
         return new { accepted = true };
     }

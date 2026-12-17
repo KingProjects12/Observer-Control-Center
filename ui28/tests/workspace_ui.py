@@ -156,15 +156,24 @@ def exercise_workspace(ui,main,fixture,output,wait,press,element,find,frame):
     child=children[0]
     child_path=Path(child.ExecutablePath)
     assert child_path.parent.name=="core" and child_path.parent.parent.name.startswith("Observer28-")
-    result=child.ExecMethod_("Terminate")
-    assert result.ReturnValue==0,result.ReturnValue
+    import win32api
+    import win32con
+    assert int(child.ParentProcessId)==pid and child_path.name=="Observer.CoreHost.exe"
+    handle=win32api.OpenProcess(win32con.PROCESS_TERMINATE,False,int(child.ProcessId))
+    try:
+        win32api.TerminateProcess(handle,9)
+    finally:
+        handle.Close()
     wait(lambda:control("Повторить подключение"),"connection loss",8)
     press("Повторить подключение")
     wait(lambda:control("Ядро 2.7.3") and element("Размещено карточек: 1"),"snapshot after provider restart",12)
     assert layout.read_bytes()==before and set(fixture.parent.iterdir())==reports
     press("Отчёты")
     wait(lambda:find(pages[1]),"reports",6)
-    assert not element("Показать в папке")
+    assert not control("Показать в папке")
+    wait(lambda:element("Таблицы текущего отчёта"),"session report picker",6)
+    press("Показать в Observer")
+    wait(lambda:find(pages[5]) and element("203.0.113.19"),"current report in Inspector",8)
     press("Роутеры")
     wait(lambda:find(pages[0]) and element("COMPLETE   ·   1"),"router snapshot after reconnect",6)
     print("PASS all 13 sections and reconnect after provider stop, no state loss or replay",flush=True)

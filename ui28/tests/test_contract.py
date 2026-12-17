@@ -166,6 +166,17 @@ with foreign:
             assert saved_prefs.get("result",{}).get("accepted"),saved_prefs.get("error")
             assert call(pipe,"snapshot")["result"]["settings"]==prefs
             print("PASS theme, language, snow and unchanged stable update preference")
+            protocol=profile/"collector-protocol.txt"
+            assert prefs["https"] and not protocol.exists()
+            protocol.write_text("http")
+            assert not call(pipe,"reports.refresh")["result"]["settings"]["https"]
+            assert protocol.read_bytes()==b"http"
+            for value in (True,False,True):
+                reply=call(pipe,"settings.protocol",dict(https=value))
+                assert reply.get("result",{}).get("accepted"),reply.get("error")
+                assert protocol.read_bytes()==(b"https" if value else b"http")
+                assert call(pipe,"snapshot")["result"]["settings"]["https"]==value
+            print("PASS saved collector protocol read and changed only on request")
             pages=root/"pages.csv"
             pages.write_text("Router;Port\n"+"".join(f"router_{i};{i}\n" for i in range(56)))
             selected=call(pipe,"reports.select",dict(path=str(pages)))["result"]
@@ -189,6 +200,9 @@ with foreign:
             assert tab["total"]==1 and "NEW OBSERVATION" in tab["rows"][0],tab
             saved=complete(call(pipe,"export.analysis")["result"]["operationId"])["receipt"]
             assert saved["csvFiles"]>3 and Path(saved["workbook"]).exists(),saved
+            assert call(pipe,"analysis.clear")["result"]["accepted"]
+            cleared=call(pipe,"snapshot")["result"]
+            assert cleared["analysis"] is None and cleared["receipt"] is None
             table=call(pipe,"table.page",{"view":"csv","query":"192.0.2.5"})["result"]
             assert table["total"]==1 and "Acceptance" in table["rows"][0]
             broken=root/"wrong.csv"
@@ -250,6 +264,8 @@ with foreign:
                     collected=run("collection.retry",options)
                     assert collected["routers"][0]["status"]=="COMPLETE" and collected["retryCount"]==0
                     assert collected["connectionCount"]==1
+                    names={Path(item["path"]).name for item in collected["reportViews"]}
+                    assert {"00_Router_Status.csv","01_All_Connections.csv","07_Office_To_Connections.csv"}<=names,names
                     assert "test-only-secret" not in json.dumps(collected)
                     assert "error" not in call(pipe,"filters.save",{"kind":"analysis","text":host_ip+"/32"})
                     tested=run("analysis.run",{"files":[collected["source"]]})
@@ -259,6 +275,7 @@ with foreign:
                     traffic=run("collection.traffic",options)
                     assert traffic["deviceCount"]==1 and traffic["activeDevices"]==1
                     assert traffic["trafficBars"][0]["fraction"]==1
+                    assert any(v["traffic"] and Path(v["path"]).samefile(traffic["trafficFile"]) for v in traffic["reportViews"])
                     assert "test-only-secret" not in json.dumps(traffic)
                     traffic_copy=root/"traffic-copy.csv"
                     run("export.csv",{"view":"traffic","path":str(traffic_copy)})

@@ -40,7 +40,7 @@ Window {
     GlassPane {
         width:405
         height:win.height
-        tint:"#f4142635"
+        tint:"#fc142635"
         radius:24
         Button {
             id:restore
@@ -61,8 +61,9 @@ Window {
             background:Rectangle {radius:19;color:restore.hovered?"#243f56":"transparent";border.color:restore.visualFocus?"#9aefde":"transparent"}
             onClicked:win.main.restore(win.main.page)
         }
-        Button {
-            x:345;y:8;width:50;height:46
+        GlassButton {
+            x:348;y:10;width:43;height:42
+            font.pixelSize:20;leftPadding:4;rightPadding:4;topPadding:4;bottomPadding:4
             text:win.details?"−":"+"
             Accessible.name:qsTr("Подробности островка")
             onClicked:win.details=!win.details
@@ -79,7 +80,7 @@ Window {
             elide:Text.ElideRight
             color:"#bcdde9"
         }
-        Button {
+        GlassButton {
             visible:win.details && win.main.busy
             x:280;y:65;width:110
             text:qsTr("Остановить")

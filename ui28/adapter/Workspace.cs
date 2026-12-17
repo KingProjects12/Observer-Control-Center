@@ -14,7 +14,7 @@ internal sealed partial class Workspace
         "analysis.run", "analysis.compare", "analysis.tcp", "table.page", "traffic.open", "flow.import",
         "collection.nat", "collection.retry", "collection.traffic", "router.probe", "report.reveal",
         "widgets.refresh", "widgets.target", "widgets.change", "settings.save", "updates.check", "router.health",
-        "journal.clear", "reports.folder"];
+        "journal.clear", "reports.folder", "settings.protocol", "analysis.clear"];
     private readonly object gate = new();
     private readonly List<string> journal = [];
     private readonly Queue<Activity> history = new();
@@ -44,7 +44,7 @@ internal sealed partial class Workspace
     internal object Snapshot()
     {
         lock (gate) return new { sequence, reportRevision, routers, source, filter, natFilter, readError, activity, receipt,
-            themes, settings = new { theme=themeId, snow, language, autoCheck=stableUpdates.AutoCheck },
+            themes, reportViews, settings = new { theme=themeId, snow, language, https=useHttps, autoCheck=stableUpdates.AutoCheck },
             version=GitHubReleaseClient.AppVersionText, updateStatus, releaseNotes,
             trafficTotal, trafficBars, deviceCount=traffic.Count, activeDevices=traffic.Count(d=>d.TotalBytes>0),
             trafficWindow=Clip(traffic.FirstOrDefault()?.Window??"",120), connectionCount, selectedCount, checkResult,
@@ -63,6 +63,7 @@ internal sealed partial class Workspace
     {
         tableData = null;
         reportRevision++;
+        ReadProtocol();
         try
         {
             string? file = ReportLocator.FindLatest("00_Router_Status.csv");
@@ -168,6 +169,8 @@ internal sealed partial class Workspace
             if (running != null) throw new InvalidOperationException(UiText.T("Wait for the current operation to finish.","Дождитесь текущей операции."));
             if (command == "reports.refresh") { Refresh(); return Snapshot(); }
             if (command == "settings.save") return SavePreferences(data);
+            if (command == "settings.protocol") return SaveProtocol(data);
+            if (command == "analysis.clear") { InvalidateAnalysis(); reportRevision++; Notify(); return new { accepted=true }; }
             if (command == "updates.check") return CheckReleases();
             if (command == "reports.select")
             {

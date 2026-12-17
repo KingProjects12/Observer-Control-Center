@@ -81,51 +81,33 @@ def key(vk):
     assert user.PostMessageW(card.handle,0x101,vk,flags|0xc0000000)
     time.sleep(.10)
 
-def focus_card():
-    # Place accessibility focus on the actual card, never on a system window.
-    from pywinauto.uia_defines import IUIA
-    uia=IUIA().iuia
-    root=uia.ElementFromHandle(card.handle)
-    cond=uia.CreateAndCondition(uia.CreatePropertyCondition(30005,"Роутеры"),
-                                uia.CreatePropertyCondition(30009,True))
-    target=wait(lambda:root.FindFirst(4,cond),"widget accessibility focus",5)
-    target.SetFocus()
-    print("Qt card focus",target.CurrentHasKeyboardFocus,"card",card.rectangle(),flush=True)
-
 def drag(dx,dy,steps,cancel=False):
     rect=card.rectangle()
     x,y=rect.left+round(cell*.3),rect.top+round(cell*.3)
-    direct=pointer(x,y)
-    print("Moving via", "desktop mouse" if direct else "Observer keyboard (desktop obscured)",flush=True)
-    if direct:
-        mouse.press(coords=(x,y))
-    else:
-        focus_card()
-        for _ in range(abs(dx)): key(0x27 if dx>0 else 0x25)
-        for _ in range(abs(dy)): key(0x28 if dy>0 else 0x26)
+    assert pointer(x,y)
+    mouse.press(coords=(x,y))
     try:
-        for i in range(1,steps+1) if direct else ():
+        for i in range(1,steps+1):
             coords=(x+round(dx*cell*i/steps),y+round(dy*cell*i/steps))
             mouse.move(coords=coords)
             time.sleep(.035)
         grid=wait(lambda:window("Observer · Сетка"),"grid visible during drag")
         time.sleep(.23)
         if steps==12:
-            if direct: ImageGrab.grab().save(output/"desktop-drag.png")
+            ImageGrab.grab().save(output/"desktop-drag.png")
             hwnd=card.handle
             while hwnd and hwnd!=grid.handle:
                 hwnd=user.GetWindow(hwnd,2)
             assert hwnd==grid.handle,"grid above card"
         if cancel:
-            if direct and user.GetForegroundWindow()==card.handle:
+            if user.GetForegroundWindow()==card.handle:
                 keyboard.send_keys("{ESC}")
             else:
                 key(0x1b)
             wait(lambda:not window("Observer · Сетка"),"Escape closes guide before releasing mouse")
     finally:
         coords=x+round(dx*cell),y+round(dy*cell)
-        if direct: mouse.release(coords=coords)
-        elif not cancel: key(0x0d)
+        mouse.release(coords=coords)
     wait(lambda:not window("Observer · Сетка"),"grid dismissed")
     time.sleep(.4)
 
@@ -138,24 +120,64 @@ def menu_item(label):
 def choose(parent,option):
     r=card.rectangle()
     x,y=r.left+22,r.top+23
-    direct=pointer(x,y)
-    if direct: mouse.click(button="right",coords=(x,y))
-    else:
-        focus_card()
-        key(0x5d) # Menu key
+    assert pointer(x,y)
+    mouse.click(button="right",coords=(x,y))
     item=wait(lambda:menu_item(parent),"context menu "+parent)
     center=item.rectangle().mid_point()
-    if direct: mouse.move(coords=(center.x,center.y))
-    else: item.iface_invoke.Invoke()
+    assert ui.from_point(center.x,center.y).process_id()==main.process_id()
+    mouse.move(coords=(center.x,center.y))
     time.sleep(.8)
     child=wait(lambda:menu_item(option),"widget submenu "+option)
-    if direct and parent=="Непрозрачность":
+    if parent=="Непрозрачность":
         ImageGrab.grab().save(output/"desktop-menu.png")
     point=child.rectangle().mid_point()
-    if direct:
-        assert ui.from_point(point.x,point.y).process_id()==main.process_id()
-        mouse.click(coords=(point.x,point.y))
-    else: child.iface_invoke.Invoke()
+    assert ui.from_point(point.x,point.y).process_id()==main.process_id()
+    mouse.click(coords=(point.x,point.y))
+
+def covered_arm_display(rect):
+    # Verify a system surface actually owns the screen before taking the alternative path.
+    # This never clicks it, dismisses a prompt, or changes any privacy setting.
+    assert "--125" in sys.argv and user.GetDpiForWindow(card.handle)==120
+    from win32com.client import GetObject
+    owner=ui.from_point(rect.left+22,rect.top+23)
+    pid=owner.process_id()
+    assert pid!=main.process_id()
+    wmi=GetObject("winmgmts:")
+    process,=list(wmi.ExecQuery(f"SELECT Name,ExecutablePath FROM Win32_Process WHERE ProcessId={pid}"))
+    name=process.Name.lower()
+    print("Desktop owner",name,owner.class_name(),flush=True)
+    assert name in {"cloudexperiencehostbroker.exe","cloudexperiencehost.exe","applicationframehost.exe",
+                    "useroobebroker.exe","wwahost.exe","oobeldr.exe","oobenetworkconnectionflow.exe",
+                    "oobeuser.exe","oobesettings.exe","webexperiencehost.exe","runtimebroker.exe"},name
+    print("::warning::Windows first-run UI owns the ARM desktop. No ARM pointer test. Checking native 120 DPI card geometry, editor and full restart instead.",flush=True)
+    main.restore()
+    def click(name):
+        item=wait(lambda:menu_item(name),"accessible control "+name,8)
+        item.iface_invoke.Invoke()
+    click("Ещё")
+    click("Виджеты рабочего стола")
+    wait(lambda:window("Observer 2.8 — Виджеты рабочего стола"),"desktop editor page")
+    click("Изменить раскладку")
+    click("Очистить")
+    click("Отмена")
+    wait(lambda:menu_item("Размещено карточек: 2"),"discard restored both cards")
+    assert layout.read_bytes()==legacy
+    click("Изменить раскладку")
+    click("Добавить виджет")
+    click("Готово")
+    wait(lambda:menu_item("Размещено карточек: 3"),"saved third card")
+    assert (profile/"widgets.json.v1.bak").read_bytes()==legacy
+    assert len(json.loads(layout.read_bytes())["Widgets"])==3
+    assert current()["Appearance"]["Opacity"]==85 and position()==(0,0)
+    main.minimize()
+    def restored():
+        cards=[w for w in ui.windows(process=main.process_id()) if w.window_text()=="Observer · Роутеры"]
+        if len(cards)==2:
+            return next((w for w in cards if abs(w.rectangle().left-rect.left)<3 and abs(w.rectangle().top-rect.top)<3),None)
+    restored_card=wait(restored,"restored original widget with the second router card")
+    assert abs(restored_card.rectangle().width()-rect.width())<3
+    print("PASS Windows 11 editor clear/discard, add/save, v1 backup, desktop geometry at DPI 120",flush=True)
+    return restored_card
 
 proc,main,card=start()
 try:
@@ -168,7 +190,8 @@ try:
     assert abs(start_rect.width()-324*scale)<3 and abs(start_rect.height()-158*scale)<3,start_rect
     physical=pointer(start_rect.left+22,start_rect.top+23)
     if not physical:
-        print("::warning::Windows 11 desktop is covered. Testing keyboard placement and UIA menus only. Physical drag runs separately on x64.",flush=True)
+        card=covered_arm_display(start_rect)
+        col,row=position()
     else:
         # Exercise keyboard cancellation on an active and unobstructed card too.
         mouse.click(coords=(start_rect.left+22,start_rect.top+23))
@@ -180,35 +203,35 @@ try:
         wait(lambda:not window("Observer · Сетка"),"keyboard move cancelled",5)
         assert position()==(0,0) and layout.read_bytes()==legacy
         print("PASS keyboard arrows, Esc and unchanged legacy layout",flush=True)
-    assert layout.read_bytes()==legacy
-    drag(0,1,12)
-    assert position()==(0,1),position()
-    assert (profile/"widgets.json.v1.bak").read_bytes()==legacy
-    drag(0,1,1)
-    drag(1,0,1)
-    assert position()==(1,2),position()
-    assert abs(card.rectangle().left-start_rect.left-cell)<3
-    print("PASS grid below card, old layout,", "slow and fast drag" if physical else "keyboard placement",flush=True)
-    drag(1,0,5,True)
-    assert position()==(1,2),position()
-    drag(2,-2,8)
-    wait(lambda:position()==(3,2),"closest unoccupied target committed")
-    col,row=position()
-    assert col+4<=4 or col>=6 or row>=2,(col,row)
-    point=(user.GetSystemMetrics(0)-60,user.GetSystemMetrics(1)//2)
-    owner=ui.from_point(*point)
-    assert owner.process_id()!=main.process_id()
-    if owner.class_name() in ("SysListView32","WorkerW","Progman","SHELLDLL_DefView"):
-        mouse.click(coords=point)
-    print("PASS Escape, occupied cell, desktop hit test",position(),owner.class_name(),flush=True)
-    choose("Непрозрачность","70%")
-    wait(lambda:current()["Appearance"]["Opacity"]==70,"save opacity")
-    assert position()==(col,row),("opacity",position(),col,row)
-    choose("Размер","1 × 1")
-    wait(lambda:current()["Size"]["Columns"]==1,"save size")
-    wait(lambda:abs(card.rectangle().width()-158*scale)<3,"new size applied to window")
-    assert position()==(col,row),("resize",position(),col,row)
-    print("PASS context menu opacity and resize",flush=True)
+        assert layout.read_bytes()==legacy
+        drag(0,1,12)
+        assert position()==(0,1),position()
+        assert (profile/"widgets.json.v1.bak").read_bytes()==legacy
+        drag(0,1,1)
+        drag(1,0,1)
+        assert position()==(1,2),position()
+        assert abs(card.rectangle().left-start_rect.left-cell)<3
+        print("PASS grid below card, old layout, slow and fast drag",flush=True)
+        drag(1,0,5,True)
+        assert position()==(1,2),position()
+        drag(2,-2,8)
+        wait(lambda:position()==(3,2),"closest unoccupied target committed")
+        col,row=position()
+        assert col+4<=4 or col>=6 or row>=2,(col,row)
+        point=(user.GetSystemMetrics(0)-60,user.GetSystemMetrics(1)//2)
+        owner=ui.from_point(*point)
+        assert owner.process_id()!=main.process_id()
+        if owner.class_name() in ("SysListView32","WorkerW","Progman","SHELLDLL_DefView"):
+            mouse.click(coords=point)
+        print("PASS Escape, occupied cell, desktop hit test",position(),owner.class_name(),flush=True)
+        choose("Непрозрачность","70%")
+        wait(lambda:current()["Appearance"]["Opacity"]==70,"save opacity")
+        assert position()==(col,row),("opacity",position(),col,row)
+        choose("Размер","1 × 1")
+        wait(lambda:current()["Size"]["Columns"]==1,"save size")
+        wait(lambda:abs(card.rectangle().width()-158*scale)<3,"new size applied to window")
+        assert position()==(col,row),("resize",position(),col,row)
+        print("PASS context menu opacity and resize",flush=True)
     before=card.rectangle()
     before_bytes=layout.read_bytes()
     print("Saved before restart",position(),before,flush=True)
@@ -221,11 +244,17 @@ finally:
 assert proc.returncode==0
 proc,main,card=start()
 try:
+    if not physical:
+        cards=wait(lambda:[w for w in ui.windows(process=main.process_id()) if w.window_text()=="Observer · Роутеры"
+                           and abs(w.rectangle().left-before.left)<3 and abs(w.rectangle().top-before.top)<3],
+                   "original widget after restart at 125%")
+        card=cards[0]
     print("Restored after restart",position(),card.rectangle(),flush=True)
     assert layout.read_bytes()==before_bytes
     assert position()==(col,row),(position(),col,row)
     assert abs(card.rectangle().left-before.left)<3 and abs(card.rectangle().top-before.top)<3
-    assert abs(card.rectangle().width()-158*scale)<3 and current()["Appearance"]["Opacity"]==70
+    assert abs(card.rectangle().width()-(158 if physical else 324)*scale)<3
+    assert current()["Appearance"]["Opacity"]==(70 if physical else 85)
     print("PASS widget layout, dimensions and appearance after full restart",flush=True)
 finally:
     main.close()

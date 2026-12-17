@@ -28,7 +28,7 @@ ScrollView {
             Label {text:qsTr("Внешний вид");font.pixelSize:20;font.bold:true}
             RowLayout {
                 Label {text:qsTr("Тема")}
-                ComboBox {id:presets; model:page.themes; textRole:"name";Layout.preferredWidth:260;Accessible.name:qsTr("Тема оформления")}
+                GlassChoice {id:presets; model:page.themes; textRole:"name";Layout.preferredWidth:260;Accessible.name:qsTr("Тема оформления")}
             }
             Rectangle {
                 color:page.chosen.bg||"#152533";radius:14
@@ -43,17 +43,26 @@ ScrollView {
                     Label {anchors.centerIn:parent;color:page.chosen.accent||"#9cead7";text:page.chosen.name||"";font.bold:true}
                 }
             }
+            RowLayout {
+                Label {text:qsTr("Стекло")}
+                GlassChoice {
+                    Accessible.name:qsTr("Прозрачность панелей")
+                    model:[qsTr("Полупрозрачное"),qsTr("Максимум"),qsTr("Матовое")]
+                    currentIndex:page.main.glassMode
+                    onActivated:i=>page.main.glassMode=i
+                }
+            }
             CheckBox {id:snow;visible:!!page.chosen.snow;text:qsTr("Снег в зимней теме")}
             RowLayout {
                 Label {text:qsTr("Язык")}
-                ComboBox {id:languages;model:["Русский","English"];Accessible.name:qsTr("Язык интерфейса")}
+                GlassChoice {id:languages;model:["Русский","English"];Accessible.name:qsTr("Язык интерфейса")}
             }
             RowLayout {
-                Button {text:qsTr("Применить");enabled:core.online&&!page.main.busy && !!page.chosen.id
+                GlassButton {text:qsTr("Применить");enabled:core.online&&!page.main.busy && !!page.chosen.id
                     onClicked:core.command("settings.save",{theme:page.chosen.id,language:languages.currentIndex===1?"en":"ru",snow:snow.checked})}
-                Button {text:qsTr("Вернуть сохранённые");onClicked:page.reset()}
+                GlassButton {text:qsTr("Вернуть сохранённые");onClicked:page.reset()}
             }
-            Button {text:qsTr("Виджеты рабочего стола");onClicked:page.main.navigate(8)}
+            GlassButton {text:qsTr("Виджеты рабочего стола");onClicked:page.main.navigate(8)}
         }
         ColumnLayout {
             visible:page.mode==="updates"
@@ -63,8 +72,8 @@ ScrollView {
             Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:qsTr("Тестовая сборка. Проверка вручную доступна для официальных выпусков. Установка обновлений отключена.")}
             Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:core.state.updateStatus||"";color:"#a1ebce"}
             RowLayout {
-                Button {text:qsTr("Проверить обновления");enabled:core.online&&!page.main.busy;onClicked:core.command("updates.check",{})}
-                Button {text:qsTr("Открыть GitHub Releases");onClicked:Qt.openUrlExternally("https://github.com/KingProjects12/Observer-Control-Center/releases")}
+                GlassButton {text:qsTr("Проверить обновления");enabled:core.online&&!page.main.busy;onClicked:core.command("updates.check",{})}
+                GlassButton {text:qsTr("Открыть GitHub Releases");onClicked:Qt.openUrlExternally("https://github.com/KingProjects12/Observer-Control-Center/releases")}
             }
             Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:core.state.releaseNotes||"";textFormat:Text.PlainText}
         }
@@ -84,7 +93,7 @@ ScrollView {
                 RowLayout {
                     required property var modelData
                     Layout.fillWidth:true
-                    Button {text:page.main.pages[modelData.section]; Layout.preferredWidth:204; onClicked:page.main.navigate(modelData.section)}
+                    GlassButton {text:page.main.pages[modelData.section]; Layout.preferredWidth:204; onClicked:page.main.navigate(modelData.section)}
                     Label {text:modelData.text; Layout.fillWidth:true; wrapMode:Text.Wrap; color:"#c8dce2"}
                 }
             }

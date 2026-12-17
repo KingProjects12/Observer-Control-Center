@@ -14,6 +14,7 @@ ApplicationWindow {
     property bool expanded: false
     property bool shuttingDown: false
     property bool showMetrics: true
+    property int glassMode: 0
     property string exportView: "csv"
     readonly property var pages: [qsTr("Роутеры"),qsTr("Отчёты"),qsTr("Фильтры"),qsTr("Журнал"),qsTr("Сбор данных"),qsTr("Соединения"),qsTr("Анализ и TCP"),qsTr("TOP трафика"),
         qsTr("Виджеты рабочего стола"),qsTr("Проблемы"),qsTr("Обновления"),qsTr("Настройки"),qsTr("Справка")]
@@ -78,12 +79,7 @@ ApplicationWindow {
         exportView=view
         saveCsv.open()
     }
-    component Action: Button {
-        id: act; focusPolicy: Qt.StrongFocus
-        background: Rectangle {radius:9;color:act.down?"#355f67":act.hovered?"#2c5160":"#223d4d";border.width:1;border.color:act.visualFocus?"#9df6d7":"#466477"}
-        contentItem: Text {text:act.text;color:act.enabled?"#e1f4f5":"#879da7";font:act.font;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
-        leftPadding:13;rightPadding:13;topPadding:8;bottomPadding:8
-    }
+    component Action: GlassButton {}
 
     Rectangle {
         anchors.fill: parent
@@ -92,7 +88,7 @@ ApplicationWindow {
             GradientStop { position: 1; color: root.theme.end||"#151a31" } }
     }
     Canvas {
-        id: backdrop; anchors.fill: parent
+        id: backdrop; anchors.fill: parent; opacity:root.glassMode===2 ? .14 : root.glassMode===1 ? 1 : .86
         onWidthChanged: requestPaint(); onHeightChanged: requestPaint()
         onPaint: {
             let c=getContext("2d"), w=width, h=height; c.clearRect(0,0,w,h)
@@ -156,7 +152,7 @@ ApplicationWindow {
         }
         GlassPane {
             Layout.fillWidth:true;Layout.fillHeight:true
-            tint:root.theme.panel ? Qt.alpha(root.theme.panel,0.82) : "#c01c3345"
+            tint:Qt.alpha(root.theme.panel||"#1c3345",root.glassMode===2 ? 1 : root.glassMode===1 ? .67 : .82)
             StackLayout {
                 anchors.fill:parent;anchors.margins:root.width<850?14:24;currentIndex:root.page
                 ColumnLayout {
@@ -208,6 +204,30 @@ ApplicationWindow {
                         Action {text:qsTr("Сохранить CSV");enabled:core.online&&!root.busy&&!!root.dataState.source;onClicked:root.saveCopy("csv")}
                         Action {text:qsTr("Экспорт CSV и XLSX");enabled:core.online&&!root.busy&&!!root.dataState.source;onClicked:core.command("export.analysis",{})}
                     }
+                    RowLayout {
+                        Layout.fillWidth:true
+                        visible:(root.dataState.reportViews||[]).length>0
+                        GlassChoice {
+                            id:reportChoice
+                            Accessible.name:qsTr("Таблицы текущего отчёта")
+                            Layout.fillWidth:true
+                            model:root.dataState.reportViews||[]
+                            textRole:"name"
+                            property string lastPath:""
+                            currentIndex:Math.max(0,model.findIndex(v=>v.path===(lastPath||root.dataState.source)))
+                            onActivated:i=>lastPath=model[i].path
+                        }
+                        Action {
+                            text:qsTr("Показать в Observer")
+                            enabled:core.online&&!root.busy && reportChoice.currentIndex>=0
+                            onClicked:{
+                                const view=reportChoice.model[reportChoice.currentIndex]
+                                if(!view) return
+                                core.command(view.traffic?"traffic.open":"reports.select",{path:view.path})
+                                root.navigate(view.traffic?7:5)
+                            }
+                        }
+                    }
                     Txt {visible:!!root.op.command && root.op.command.indexOf("export.")===0;text:root.op.state==="running"?qsTr("Выполняется: ")+root.op.stage:
                         ({"complete":qsTr("Выгрузка завершена"),"partial":qsTr("Частичный результат"),"error":qsTr("Ошибка выгрузки"),"cancelled":qsTr("Выгрузка отменена")})[root.op.state]||"";color:"#a8ebcc"}
                     Txt {visible:!!root.op.error;text:root.op.error||"";Layout.fillWidth:true;color:"#ffc69d"}
@@ -251,7 +271,7 @@ ApplicationWindow {
                             }
                             Txt {text:filterRow.label}
                             RowLayout {Layout.fillWidth:true
-                                TextField {id:entry;Layout.fillWidth:true;selectByMouse:true
+                                GlassField {id:entry;Layout.fillWidth:true;selectByMouse:true
                                     Accessible.name:qsTr("Фильтр · ")+filterRow.label
                                     readOnly:filterRow.pending
                                     onTextChanged:filterRow.confirmed=false
@@ -295,9 +315,9 @@ ApplicationWindow {
                         delegate:Txt {required property string modelData;width:ListView.view.width;text:modelData;topPadding:5;bottomPadding:5}
                     }
                 }
-                CollectionPage {id:collection}
+                CollectionPage {id:collection;onEditFilters:root.navigate(2)}
                 ReportTable {view:"csv";label:qsTr("Соединения")}
-                AnalysisPage {}
+                AnalysisPage {onEditFilters:root.navigate(2);onExportAnalysis:{root.navigate(1);core.command("export.analysis",{})}}
                 TrafficPage {main:root; onSelectFile:openTraffic.open();onSaveFile:root.saveCopy("traffic")}
                 WidgetPage {desk:desktop}
                 ColumnLayout {

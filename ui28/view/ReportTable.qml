@@ -40,7 +40,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth:true
         Label {text:root.label; color:"#edf3f7";font.pixelSize:17;font.bold:true}
-        TextField {id:search; Layout.fillWidth:true; placeholderText:qsTr("Поиск по таблице");Accessible.name:placeholderText; selectByMouse:true; onTextEdited:root.reset()}
+        GlassField {id:search; Layout.fillWidth:true; placeholderText:qsTr("Поиск по таблице");Accessible.name:placeholderText; selectByMouse:true; onTextEdited:root.reset()}
     }
     Flickable {
         id: sheet
@@ -70,9 +70,9 @@ ColumnLayout {
     }
     RowLayout {
         Label {Layout.fillWidth:true;text:root.pageData.total ? (root.offset+1)+"–"+Math.min(root.offset+25,root.pageData.total)+" / "+root.pageData.total : qsTr("0 строк");color:"#c6dce4"}
-        Button {text:qsTr("Столбцы ←");visible:root.pageData.columnCount>10;enabled:root.column>0;onClicked:{root.column=Math.max(0,root.column-10);root.refresh()}}
-        Button {text:qsTr("Столбцы →");visible:root.pageData.columnCount>10;enabled:root.column+10<root.pageData.columnCount;onClicked:{root.column+=10;root.refresh()}}
-        Button {text:qsTr("Назад");enabled:root.offset>0;onClicked:{root.offset-=25;root.refresh()}}
-        Button {text:qsTr("Далее");enabled:root.offset+25<(root.pageData.total||0);onClicked:{root.offset+=25;root.refresh()}}
+        GlassButton {text:qsTr("Столбцы ←");visible:root.pageData.columnCount>10;enabled:root.column>0;onClicked:{root.column=Math.max(0,root.column-10);root.refresh()}}
+        GlassButton {text:qsTr("Столбцы →");visible:root.pageData.columnCount>10;enabled:root.column+10<root.pageData.columnCount;onClicked:{root.column+=10;root.refresh()}}
+        GlassButton {text:qsTr("Назад");enabled:root.offset>0;onClicked:{root.offset-=25;root.refresh()}}
+        GlassButton {text:qsTr("Далее");enabled:root.offset+25<(root.pageData.total||0);onClicked:{root.offset+=25;root.refresh()}}
     }
 }

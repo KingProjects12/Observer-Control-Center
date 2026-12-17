@@ -44,15 +44,15 @@ ApplicationWindow {
             columns:2
             Layout.fillWidth:true
             Label{text:qsTr("Заголовок")}
-            TextField{id:titleField;Layout.fillWidth:true;maximumLength:80}
+            GlassField {id:titleField;Layout.fillWidth:true;maximumLength:80}
             Label{text:qsTr("Тема")}
-            ComboBox{id:theme;Layout.fillWidth:true;model:[{id:"",name:qsTr("По умолчанию")}].concat(core.state.themes||[]);textRole:"name"}
+            GlassChoice {id:theme;Layout.fillWidth:true;model:[{id:"",name:qsTr("По умолчанию")}].concat(core.state.themes||[]);textRole:"name"}
             Label{text:qsTr("Акцент")}
-            TextField{id:accent;Layout.fillWidth:true;placeholderText:"#83ADFF";validator:RegularExpressionValidator{regularExpression:/^(#[0-9a-fA-F]{6})?$/}}
+            GlassField {id:accent;Layout.fillWidth:true;placeholderText:"#83ADFF";validator:RegularExpressionValidator{regularExpression:/^(#[0-9a-fA-F]{6})?$/}}
             Label{text:qsTr("Фон")}
-            TextField{id:surface;Layout.fillWidth:true;placeholderText:"#131923";validator:RegularExpressionValidator{regularExpression:/^(#[0-9a-fA-F]{6})?$/}}
+            GlassField {id:surface;Layout.fillWidth:true;placeholderText:"#131923";validator:RegularExpressionValidator{regularExpression:/^(#[0-9a-fA-F]{6})?$/}}
             Label{text:qsTr("Шрифт")}
-            TextField{id:fontName;Layout.fillWidth:true;maximumLength:80}
+            GlassField {id:fontName;Layout.fillWidth:true;maximumLength:80}
             Label{text:qsTr("Размер текста, %")}
             SpinBox{id:scaleField;from:75;to:150}
             Label{text:qsTr("Непрозрачность, %")}
@@ -71,8 +71,8 @@ ApplicationWindow {
         Item{Layout.fillHeight:true}
         RowLayout {
             Layout.alignment:Qt.AlignRight
-            Button{text:qsTr("Отмена");onClicked:win.hide()}
-            Button {
+            GlassButton {text:qsTr("Отмена");onClicked:win.hide()}
+            GlassButton {
                 text:qsTr("Сохранить")
                 enabled:core.online && accent.acceptableInput && surface.acceptableInput
                 onClicked:{

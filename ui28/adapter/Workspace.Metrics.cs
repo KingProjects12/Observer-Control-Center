@@ -12,6 +12,37 @@ internal sealed partial class Workspace
     private string checkResult = "";
     private bool sourceSelected;
     private bool trafficSelected;
+    private object[] reportViews = [];
+
+    // Restrict the picker to the existing 2.7.3 CSV views in the current report folders.
+    private void ReadViews()
+    {
+        string? nat=Path.GetDirectoryName(source), top=Path.GetDirectoryName(trafficFile);
+        (string file,string en,string ru)[] views=[
+            ("07_Office_To_Connections.csv", "Selected destinations", "Выбранные назначения"),
+            ("00_Router_Status.csv", "Router status", "Статус роутеров"),
+            ("05_Office_Related.csv", "Related to selected networks", "Связанные с выбранными сетями"),
+            ("01_All_Connections.csv", "All connections", "Все соединения"),
+            ("02_Target_Connections.csv", "Target connections", "Целевые соединения"),
+            ("06_Office_Related_Links.csv", "Selected network links", "Связи выбранных сетей"),
+            ("03_Source_To_Destination.csv", "Source to destination", "Источник → назначение"),
+            ("04_Clients.csv", "Clients", "Клиенты"),
+            ("02_Other_Connections.csv", "Other connections", "Прочие соединения"),
+            ("08_Top_Traffic.csv", "TOP Traffic", "ТОП трафика"),
+            ("09_Traffic_Comparison.csv", "Traffic comparison", "Сравнение трафика"),
+            ("10_Traffic_Flags.csv", "Traffic flags", "Признаки для проверки")
+        ];
+        var choices=new List<object>();
+        foreach (var (file,en,ru) in views)
+        {
+            bool trafficReport=file.StartsWith("08_") || file.StartsWith("09_") || file.StartsWith("10_");
+            string? folder=trafficReport ? top : nat;
+            if (string.IsNullOrEmpty(folder)) continue;
+            string path=Path.Combine(folder,file);
+            if (File.Exists(path)) choices.Add(new {path, name=UiText.T(en,ru), traffic=file=="08_Top_Traffic.csv"});
+        }
+        reportViews=choices.ToArray();
+    }
 
     private static string FormatBytes(decimal value)
     {
@@ -26,6 +57,7 @@ internal sealed partial class Workspace
     {
         List<TrafficDevice> devices = string.IsNullOrEmpty(path) ? [] : CsvTableReader.ReadTraffic(path);
         trafficFile = path;
+        ReadViews();
         traffic = devices;
         trafficTotal = devices.Count == 0 ? null : FormatBytes(devices.Sum(d => (decimal)d.TotalBytes));
         var peak = devices.Count == 0 ? 1 : Math.Max(1,devices[0].TotalBytes);
@@ -44,6 +76,7 @@ internal sealed partial class Workspace
             { receipt=null; activity=null; }
         }
         source = path;
+        ReadViews();
         sourceSelected = explicitlySelected;
         analysisResult = null;
         tableData = null;

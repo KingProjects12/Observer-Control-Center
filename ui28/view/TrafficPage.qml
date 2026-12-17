@@ -12,11 +12,11 @@ ColumnLayout {
     signal saveFile()
     RowLayout {
         Layout.fillWidth:true
-        Button {text:qsTr("Выбрать TOP CSV");enabled:core.online&&!root.main.busy;onClicked:root.selectFile()}
-        Button {text:qsTr("Собрать трафик");onClicked:root.main.navigate(4)}
-        Button {text:qsTr("Сохранить CSV");enabled:core.online&&!root.main.busy&&!!root.readings.trafficFile;onClicked:root.saveFile()}
+        GlassButton {text:qsTr("Выбрать TOP CSV");enabled:core.online&&!root.main.busy;onClicked:root.selectFile()}
+        GlassButton {text:qsTr("Собрать трафик");onClicked:root.main.navigate(4)}
+        GlassButton {text:qsTr("Сохранить CSV");enabled:core.online&&!root.main.busy&&!!root.readings.trafficFile;onClicked:root.saveFile()}
         Item {Layout.fillWidth:true}
-        Button {text:root.chart?qsTr("Таблица"):qsTr("Диаграмма");enabled:!!root.bars.length;onClicked:root.chart=!root.chart}
+        GlassButton {text:root.chart?qsTr("Таблица"):qsTr("Диаграмма");enabled:!!root.bars.length;onClicked:root.chart=!root.chart}
     }
     MetricStrip {
         visible:!!root.readings.trafficFile

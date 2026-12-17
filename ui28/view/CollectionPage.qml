@@ -7,6 +7,7 @@ ScrollView {
     clip:true;contentWidth:availableWidth
     property string action:""
     property var overrides: []
+    signal editFilters()
     readonly property var activity:core.state.activity || ({})
     readonly property bool available:core.online && activity.state!=="running"
     function readyForNat() { return available && !!addresses.text.trim() && (!!pass.text || overrides.length>0) }
@@ -23,32 +24,52 @@ ScrollView {
         width:root.availableWidth;spacing:9
         Label {text:qsTr("Подключение к роутерам");font.pixelSize:19;font.bold:true}
         Label {text:qsTr("IPv4 или IPv4:порт");wrapMode:Text.Wrap}
-        TextArea {id:addresses; Layout.fillWidth:true;placeholderText:qsTr("По одному адресу на строку");Accessible.name:qsTr("Адреса роутеров");selectByMouse:true}
+        ScrollView {
+            Layout.fillWidth:true;Layout.preferredHeight:75;clip:true
+            TextArea {id:addresses;color:"#f0f7ff";placeholderTextColor:"#a7bdcd";leftPadding:12;topPadding:8
+                background:Rectangle {radius:9;color:"#d6112130";border.color:addresses.activeFocus?"#8de6d7":"#506574"}
+                placeholderText:qsTr("По одному адресу на строку");Accessible.name:qsTr("Адреса роутеров");selectByMouse:true}
+        }
         RowLayout {Layout.fillWidth:true
-            TextField{id:login;Layout.fillWidth:true;placeholderText:qsTr("Логин");Accessible.name:placeholderText}
-            TextField{id:pass;Layout.fillWidth:true;placeholderText:qsTr("Пароль");Accessible.name:placeholderText;echoMode:TextInput.Password}
+            GlassField {id:login;Layout.fillWidth:true;placeholderText:qsTr("Логин");Accessible.name:placeholderText}
+            GlassField {id:pass;Layout.fillWidth:true;placeholderText:qsTr("Пароль");Accessible.name:placeholderText;echoMode:TextInput.Password}
         }
         RowLayout {
-            CheckBox {id:https;text:"HTTPS";checked:true}
-            CheckBox {id:vpn;text:qsTr("Через VPN");checked:true}
-            Button {text:qsTr("Учётные данные по роутерам");onClicked:individual.open()}
+            CheckBox {
+                id:https
+                text:"HTTPS"
+                enabled:root.available
+                checked:(core.state.settings||{}).https!==false
+                onClicked:{
+                    core.command("settings.protocol",{https:checked})
+                    checked=Qt.binding(()=>(core.state.settings||{}).https!==false)
+                }
+            }
+            CheckBox {id:vpn;text:qsTr("Через VPN");enabled:root.available;checked:true}
+            GlassButton {text:qsTr("Учётные данные по роутерам");onClicked:individual.open()}
         }
         RowLayout {
-            Label {text:qsTr("Снимки NAT")} SpinBox{id:samples;from:1;to:12;value:3}
-            Label {text:qsTr("Интервал, с")} SpinBox{id:interval;from:1;to:60;value:5}
+            Layout.fillWidth:true
+            Label {Layout.fillWidth:true;elide:Text.ElideRight;textFormat:Text.PlainText
+                text:qsTr("Сбор NAT")+" · "+(https.checked?"HTTPS":"HTTP")+" · "+(core.state.natFilter||qsTr("Все назначения"))}
+            GlassButton {text:qsTr("Изменить фильтры");onClicked:root.editFilters()}
         }
         RowLayout {
-            Label {text:qsTr("Окно трафика")} ComboBox {id:period;model:[qsTr("3 минуты"),qsTr("1 час"),qsTr("3 часа"),qsTr("24 часа")]}
+            Label {text:qsTr("Снимки NAT")} SpinBox{id:samples;Accessible.name:qsTr("Снимки NAT");from:1;to:12;value:3}
+            Label {text:qsTr("Интервал, с")} SpinBox{id:interval;Accessible.name:qsTr("Интервал, с");from:1;to:60;value:5}
+        }
+        RowLayout {
+            Label {text:qsTr("Окно трафика")} GlassChoice {id:period;model:[qsTr("3 минуты"),qsTr("1 час"),qsTr("3 часа"),qsTr("24 часа")]}
         }
         Flow {
             Layout.fillWidth:true;Layout.preferredHeight:childrenRect.height;spacing:6
-            Button {text:qsTr("Начать сбор NAT");enabled:root.available;onClicked:root.launch("collection.nat")}
-            Button {text:qsTr("Повторить проблемные");enabled:root.available && (core.state.retryCount||0)>0;onClicked:root.launch("collection.retry")}
-            Button {text:qsTr("Собрать TOP трафика");enabled:root.available;onClicked:root.launch("collection.traffic")}
-            Button {text:qsTr("Проверить TCP роутера");enabled:root.available;onClicked:root.launch("router.probe")}
-            Button {text:qsTr("Проверить HTTP и HTTPS");enabled:root.available;onClicked:core.command("router.health",{address:addresses.text})}
-            Button {text:qsTr("Открыть результат");enabled:core.online && !!core.state.reportFile;onClicked:core.command("report.reveal",{})}
-            Button {text:qsTr("Остановить");enabled:root.activity.state==="running";onClicked:core.command("operation.cancel",{operationId:root.activity.id})}
+            GlassButton {text:qsTr("Начать сбор NAT");enabled:root.available;onClicked:root.launch("collection.nat")}
+            GlassButton {text:qsTr("Повторить проблемные");enabled:root.available && (core.state.retryCount||0)>0;onClicked:root.launch("collection.retry")}
+            GlassButton {text:qsTr("Собрать TOP трафика");enabled:root.available;onClicked:root.launch("collection.traffic")}
+            GlassButton {text:qsTr("Проверить TCP роутера");enabled:root.available;onClicked:root.launch("router.probe")}
+            GlassButton {text:qsTr("Проверить HTTP и HTTPS");enabled:root.available;onClicked:core.command("router.health",{address:addresses.text})}
+            GlassButton {text:qsTr("Открыть результат");enabled:core.online && !!core.state.reportFile;onClicked:core.command("report.reveal",{})}
+            GlassButton {text:qsTr("Остановить");enabled:root.activity.state==="running";onClicked:core.command("operation.cancel",{operationId:root.activity.id})}
         }
         Label {text:core.state.checkResult||"";visible:!!text;Layout.fillWidth:true;wrapMode:Text.Wrap}
     }
@@ -70,9 +91,9 @@ ScrollView {
         }
         onClosed:{secret.text="";name.text="";one.text=""}
         ColumnLayout {
-            TextField{id:one;Layout.fillWidth:true;placeholderText:qsTr("Адрес роутера");Accessible.name:placeholderText}
-            TextField{id:name;Layout.fillWidth:true;placeholderText:qsTr("Логин для роутера");Accessible.name:placeholderText}
-            TextField{id:secret;Layout.fillWidth:true;placeholderText:qsTr("Пароль для роутера");Accessible.name:placeholderText;echoMode:TextInput.Password}
+            GlassField {id:one;Layout.fillWidth:true;placeholderText:qsTr("Адрес роутера");Accessible.name:placeholderText}
+            GlassField {id:name;Layout.fillWidth:true;placeholderText:qsTr("Логин для роутера");Accessible.name:placeholderText}
+            GlassField {id:secret;Layout.fillWidth:true;placeholderText:qsTr("Пароль для роутера");Accessible.name:placeholderText;echoMode:TextInput.Password}
             Label {text:qsTr("Сохранены в этой сессии: ")+root.overrides.length}
             ListView {
                 Layout.fillWidth:true
@@ -84,7 +105,7 @@ ScrollView {
                     width:ListView.view.width
                     height:38
                     Label {Layout.fillWidth:true;text:modelData.router;textFormat:Text.PlainText;elide:Text.ElideRight}
-                    Button {text:qsTr("Убрать");onClicked:root.overrides=root.overrides.filter(x=>x.router!==modelData.router)}
+                    GlassButton {text:qsTr("Убрать");onClicked:root.overrides=root.overrides.filter(x=>x.router!==modelData.router)}
                 }
             }
         }

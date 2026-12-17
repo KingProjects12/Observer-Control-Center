@@ -3,6 +3,12 @@
 <TS version="2.1" language="en_US" sourcelanguage="ru_RU">
 <context>
     <name>AnalysisPage</name>
+    <message><source>Анализ CSV</source><translation>CSV analysis</translation></message>
+    <message><source>Все назначения</source><translation>All destinations</translation></message>
+    <message><source>Изменить фильтры</source><translation>Edit filters</translation></message>
+    <message><source>Экспорт CSV и XLSX</source><translation>Export CSV and XLSX</translation></message>
+    <message><source>TCP открыты: </source><translation>Open TCP: </translation></message>
+    <message><source>Файлов: </source><translation>Files: </translation></message>
     <message><source>Выбрать CSV…</source><translation>Select CSV…</translation></message>
     <message><source>Поздний период…</source><translation>Later period…</translation></message>
     <message><source>Анализировать</source><translation>Analyze</translation></message>
@@ -36,6 +42,9 @@
 </context>
 <context>
     <name>CollectionPage</name>
+    <message><source>Сбор NAT</source><translation>Collect NAT</translation></message>
+    <message><source>Все назначения</source><translation>All destinations</translation></message>
+    <message><source>Изменить фильтры</source><translation>Edit filters</translation></message>
     <message><source>Подключение к роутерам</source><translation>Connect to routers</translation></message>
     <message><source>IPv4 или IPv4:порт</source><translation>IPv4 or IPv4:port</translation></message>
     <message><source>По одному адресу на строку</source><translation>One address per line</translation></message>
@@ -119,6 +128,8 @@
 </context>
 <context>
     <name>Main</name>
+    <message><source>Таблицы текущего отчёта</source><translation>Current report tables</translation></message>
+    <message><source>Показать в Observer</source><translation>Show in Observer</translation></message>
     <message><source>Фильтр · </source><translation>Filter · </translation></message>
     <message><source>Вернуть сохранённый</source><translation>Restore saved</translation></message>
     <message><source>Фильтр изменён в другом окне. Верните сохранённый вариант перед повторным редактированием.</source><translation>The filter changed in another window. Restore the saved version before editing again.</translation></message>
@@ -215,6 +226,11 @@
 </context>
 <context>
     <name>SettingsPage</name>
+    <message><source>Стекло</source><translation>Glass</translation></message>
+    <message><source>Прозрачность панелей</source><translation>Panel transparency</translation></message>
+    <message><source>Полупрозрачное</source><translation>Translucent</translation></message>
+    <message><source>Максимум</source><translation>Maximum</translation></message>
+    <message><source>Матовое</source><translation>Matte</translation></message>
     <message><source>Внешний вид</source><translation>Appearance</translation></message>
     <message><source>Тема</source><translation>Theme</translation></message>
     <message><source>Тема оформления</source><translation>Appearance theme</translation></message>

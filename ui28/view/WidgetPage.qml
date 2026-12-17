@@ -21,11 +21,11 @@ ColumnLayout {
             Layout.fillWidth:true
             elide:Text.ElideRight
         }
-        Button {text:qsTr("Обновить раскладку"); visible:!page.editing; onClicked:page.desk.reload()}
-        Button {text:qsTr("Изменить раскладку"); visible:!page.editing; enabled:core.online && !page.layout.issue; onClicked:page.desk.change("begin")}
-        Button {text:qsTr("Очистить");visible:page.editing;onClicked:page.desk.change("clear")}
-        Button {text:qsTr("Отмена");visible:page.editing;onClicked:page.desk.change("discard")}
-        Button {text:qsTr("Готово");visible:page.editing;enabled:core.online;onClicked:page.desk.change("commit")}
+        GlassButton {text:qsTr("Обновить раскладку"); visible:!page.editing; onClicked:page.desk.reload()}
+        GlassButton {text:qsTr("Изменить раскладку"); visible:!page.editing; enabled:core.online && !page.layout.issue; onClicked:page.desk.change("begin")}
+        GlassButton {text:qsTr("Очистить");visible:page.editing;onClicked:page.desk.change("clear")}
+        GlassButton {text:qsTr("Отмена");visible:page.editing;onClicked:page.desk.change("discard")}
+        GlassButton {text:qsTr("Готово");visible:page.editing;enabled:core.online;onClicked:page.desk.change("commit")}
     }
     Label {visible:!!page.layout.issue;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#ffd8a9";text:page.layout.issue||""}
     Flow {
@@ -33,20 +33,20 @@ ColumnLayout {
         spacing:5
         Layout.fillWidth:true
         Layout.preferredHeight:childrenRect.height
-        ComboBox {
+        GlassChoice {
             id:gallery
             width:172
             Accessible.name:qsTr("Галерея виджетов")
             model:page.desk.kinds.map(k=>page.desk.names[k])
         }
-        ComboBox {
+        GlassChoice {
             id:sizeChoice
             width:92
             Accessible.name:qsTr("Размер карточки")
             model:page.sizes.map(v=>v[0]+" × "+v[1])
             currentIndex:1
         }
-        Button {
+        GlassButton {
             text:qsTr("Добавить виджет")
             onClicked:{
                 const size=page.sizes[sizeChoice.currentIndex]
@@ -58,7 +58,7 @@ ColumnLayout {
             checked:(page.layout.island||{})[page.currentKind]!==false
             onClicked:page.desk.change("island",null,{kind:page.currentKind,enabled:checked})
         }
-        ComboBox {
+        GlassChoice {
             width:161
             Accessible.name:qsTr("Где показывать панель")
             property var values:["Main","Widget","Both","Hidden"]
@@ -141,8 +141,8 @@ ColumnLayout {
         Layout.fillWidth:true
         visible:page.editing
         Label {Layout.fillWidth:true;text:page.selected?page.desk.names[page.selected.kind]:qsTr("Выберите карточку на сетке");elide:Text.ElideRight}
-        Button {text:qsTr("Настроить…");enabled:!!page.selected;onClicked:config.openFor(page.selected)}
-        Button {
+        GlassButton {text:qsTr("Настроить…");enabled:!!page.selected;onClicked:config.openFor(page.selected)}
+        GlassButton {
             text:qsTr("Применить размер")
             enabled:!!page.selected && !page.selected.locked
             onClicked:{
