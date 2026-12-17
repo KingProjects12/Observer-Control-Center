@@ -156,7 +156,8 @@ def exercise_workspace(ui,main,fixture,output,wait,press,element,find,frame):
     child=children[0]
     child_path=Path(child.ExecutablePath)
     assert child_path.parent.name=="core" and child_path.parent.parent.name.startswith("Observer28-")
-    assert child.Terminate(0)==0
+    result=child.ExecMethod_("Terminate")
+    assert result.ReturnValue==0,result.ReturnValue
     wait(lambda:control("Повторить подключение"),"connection loss",8)
     press("Повторить подключение")
     wait(lambda:control("Ядро 2.7.3") and element("Размещено карточек: 1"),"snapshot after provider restart",12)

@@ -73,14 +73,10 @@ def pointer(x,y):
         raise AssertionError("Desktop pointer does not hit the widget")
     return hit
 
-def send(hwnd,msg,buttons,x,y):
-    from ctypes import wintypes
-    point=wintypes.POINT(x,y)
-    assert user.ScreenToClient(hwnd,ctypes.byref(point))
-    user.SendMessageW(hwnd,msg,buttons,((point.y&65535)<<16)|(point.x&65535))
-
 def key(vk):
+    # An arrow without KF_EXTENDED is the numeric keypad key in the Windows Qt plugin.
     flags=(user.MapVirtualKeyW(vk,0)<<16)|1
+    if vk in (0x25,0x26,0x27,0x28,0x5d): flags|=1<<24
     assert user.PostMessageW(card.handle,0x100,vk,flags)
     assert user.PostMessageW(card.handle,0x101,vk,flags|0xc0000000)
     time.sleep(.10)
@@ -90,8 +86,9 @@ def focus_card():
     from pywinauto.uia_defines import IUIA
     uia=IUIA().iuia
     root=uia.ElementFromHandle(card.handle)
-    target=wait(lambda:root.FindFirst(4,uia.CreatePropertyCondition(30005,"Роутеры")),
-                "widget accessibility focus",5)
+    cond=uia.CreateAndCondition(uia.CreatePropertyCondition(30005,"Роутеры"),
+                                uia.CreatePropertyCondition(30009,True))
+    target=wait(lambda:root.FindFirst(4,cond),"widget accessibility focus",5)
     target.SetFocus()
     print("Qt card focus",target.CurrentHasKeyboardFocus,"card",card.rectangle(),flush=True)
 
@@ -175,9 +172,11 @@ try:
     else:
         # Exercise keyboard cancellation on an active and unobstructed card too.
         mouse.click(coords=(start_rect.left+22,start_rect.top+23))
-        key(0x28)
+        wait(lambda:user.GetForegroundWindow()==card.handle,"card has desktop focus",5)
+        keyboard.send_keys("{DOWN}")
         wait(lambda:window("Observer · Сетка"),"grid via keyboard",5)
-        key(0x1b)
+        if user.GetForegroundWindow()==card.handle: keyboard.send_keys("{ESC}")
+        else: key(0x1b)
         wait(lambda:not window("Observer · Сетка"),"keyboard move cancelled",5)
         assert position()==(0,0) and layout.read_bytes()==legacy
         print("PASS keyboard arrows, Esc and unchanged legacy layout",flush=True)
